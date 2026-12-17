@@ -1,0 +1,27 @@
+{
+  "name": "rl-playground",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "test": "node test.mjs",
+    "build": "vite build --base=./",
+    "start": "node serve.mjs",
+    "check": "node check.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource-variable/nunito": "^5.3.1",
+    "lucide": "^1.94.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.61.1",
+    "prettier": "^3.10.3",
+    "vite": "^7.3.6"
+  }
+}

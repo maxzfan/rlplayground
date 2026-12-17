@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>RL Playground</title>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <div class="logo"><i></i><i></i></div>
+        RL Playground
+      </div>
+      <nav>
+        <button id="free" class="on"></button><button id="daily"></button>
+      </nav>
+      <div class="row" id="actions"></div>
+    </header>
+    <main>
+      <canvas id="world" aria-label="3D playground"></canvas>
+      <div id="title"></div>
+      <div id="modes" class="float"></div>
+      <div class="float rail" id="tools"></div>
+      <div class="float rail" id="camera"></div>
+      <div class="float" id="tray"></div>
+      <aside hidden class="float"></aside>
+      <div id="feedback"></div>
+      <div id="toast" hidden></div>
+    </main>
+    <dialog></dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
