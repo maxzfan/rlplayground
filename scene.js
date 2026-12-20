@@ -28,6 +28,7 @@ export function home() {
 }
 home()
 export function resize() {
+  if (!canvas.clientHeight) return
   const w = canvas.clientWidth,
     h = canvas.clientHeight,
     ratio = w / h
@@ -103,7 +104,17 @@ export function robot(parent, w) {
   box(face, c, 0, 0, 0, 0.86, 0.66, 0.65, 0.17)
   box(face, ink, 0, 0, 0.28, 0.72, 0.47, 0.17, 0.115)
   for (let s of [-1, 1]) {
-    box(face, '#93ffff', s * 0.145, 0.02, 0.37, 0.077, 0.17, 0.04, 0.035)
+    box(
+      face,
+      w.eyeColor || '#93ffff',
+      s * 0.145,
+      0.02,
+      0.37,
+      0.077,
+      0.17,
+      0.04,
+      0.035,
+    )
     cyl(face, c, s * 0.44, 0, 0, 0.14, 0.12).rotation.z = Math.PI / 2
     if (w.eyes) ball(face, '#68ffff', s * 0.39, 0.28, 0.1, 0.1)
   }
@@ -111,12 +122,12 @@ export function robot(parent, w) {
   ball(face, '#ff5b36', 0, 0.53, 0, 0.083)
   const legs = []
   for (let s of [-1, 1]) {
-    const part = group(p, s * 0.32, 0.31, 0)
+    const part = group(p, s * 0.32, w.body === 'Wheels' ? 0.19 : 0.31, 0)
     legs.push(part)
     if (w.body === 'Wheels') {
-      cyl(part, ink, 0, -0.12, 0, 0.2, 0.21).rotation.z = Math.PI / 2
-      cyl(part, '#b3d4ef', s * 0.11, -0.12, 0, 0.105, 0.03).rotation.z =
-        Math.PI / 2
+      cyl(part, ink, 0, 0, 0, 0.2, 0.21).rotation.z = Math.PI / 2
+      cyl(part, '#b3d4ef', s * 0.11, 0, 0, 0.105, 0.03).rotation.z = Math.PI / 2
+      box(part, ink, s * 0.13, 0, 0, 0.024, 0.04, 0.16, 0.01)
     } else if (w.body === 'Legs') {
       box(part, ink, 0, -0.13, 0, 0.14, 0.28, 0.16)
       box(part, c, 0, -0.26, 0.06, 0.24, 0.13, 0.34)
@@ -128,6 +139,7 @@ export function robot(parent, w) {
   if (w.eyes)
     for (const a of [-0.42, 0, 0.42]) {
       const ray = group(p)
+      ray.userData.sight = true
       ray.rotation.y = a
       for (let j = 1; j <= 7; j++)
         ball(ray, '#2e85ff', 0, 0.12, j * 0.26, 0.032)
@@ -135,21 +147,18 @@ export function robot(parent, w) {
   p.userData.legs = legs
   return p
 }
-function tree(p, s = 1) {
-  const t = group(p)
-  t.scale.setScalar(s)
-  cyl(t, '#9c5937', 0, 0.36, 0, 0.145, 0.72)
-  for (let j = 0; j < 3; j++)
-    cyl(
-      t,
-      ['#138065', '#13aa70', '#51c868'][j],
-      0,
-      0.84 + j * 0.39,
-      0,
-      0.64 - j * 0.11,
-      0.8,
-      j === 2 ? 0.024 : 0.19,
-    )
+function bush(p) {
+  ball(p, '#167c59', 0, 0.21, 0, 0.43).scale.y = 0.66
+  ball(p, '#159550', -0.26, 0.29, 0.07, 0.28)
+  ball(p, '#33b854', 0.24, 0.32, 0.04, 0.29)
+  ball(p, '#56cc55', 0, 0.42, -0.13, 0.33)
+  ball(p, '#83db50', -0.08, 0.37, 0.24, 0.21)
+  for (const [x, y, z] of [
+    [-0.3, 0.49, 0.27],
+    [0.23, 0.53, 0.21],
+    [0.12, 0.7, -0.01],
+  ])
+    ball(p, '#ff5071', x, y, z, 0.064)
 }
 function star(p) {
   const shape = new T.Shape()
@@ -180,9 +189,9 @@ function star(p) {
 export function object(p, k) {
   switch (k) {
     case 1:
-      box(p, '#8394b2', 0, 0.25, 0, 0.96, 0.5, 0.99, 0.09)
-      box(p, '#b0bfd5', 0, 0.61, 0, 0.99, 0.42, 0.99, 0.075)
-      box(p, '#d8e1eb', 0, 0.835, 0, 0.83, 0.05, 0.83, 0.035)
+      box(p, '#8394b2', 0, 0.42, 0, 0.96, 0.84, 0.99, 0.09)
+      box(p, '#b0bfd5', 0, 1.04, 0, 0.99, 0.48, 0.99, 0.075)
+      box(p, '#d8e1eb', 0, 1.295, 0, 0.83, 0.05, 0.83, 0.035)
       break
     case 2:
       star(p)
@@ -213,19 +222,7 @@ export function object(p, k) {
       box(p, '#ff334f', 0.54, 1.27, -0.11, 0.32, 0.47, 0.08).rotation.y = 0.5
       break
     case 5:
-      tree(p)
-      break
-    case 6:
-      ball(p, white, 0, 0.37, 0, 0.365)
-      for (let i = 0; i < 5; i++)
-        ball(
-          p,
-          ink,
-          0.287 * Math.sin(i * 1.257),
-          0.37 + 0.287 * Math.cos(i * 1.257),
-          0.12,
-          0.098,
-        )
+      bush(p)
       break
     case 7:
       for (let j = 0; j < 3; j++)
@@ -281,11 +278,13 @@ for (let i = 0; i < 19; i++) {
 }
 export const objects = []
 export function rebuild(w) {
+  mark(-1)
   props.clear()
   objects.length = 0
   w.map.forEach((k, i) => {
     const p = group(props, ...pos(i))
     objects[i] = p
+    p.userData.erasable = k > 0 && k !== 4
     if (k === 0) robot(p, w).rotation.y = 0.35
     else if (k > 0) object(p, k)
     else if (i % 9 === 1 || i % 13 === 0) {
@@ -300,7 +299,13 @@ export function rebuild(w) {
 }
 const caster = new T.Raycaster(),
   base = new T.Plane(new T.Vector3(0, 1, 0), 0)
-export function pick(e) {
+export function cameraGestures(panTool) {
+  controls.mouseButtons.LEFT = panTool ? T.MOUSE.PAN : T.MOUSE.ROTATE
+  controls.mouseButtons.RIGHT = T.MOUSE.PAN
+  controls.touches.ONE = panTool ? T.TOUCH.PAN : T.TOUCH.ROTATE
+  controls.touches.TWO = T.TOUCH.DOLLY_PAN
+}
+export function pick(e, groundOnly = false) {
   const r = canvas.getBoundingClientRect()
   caster.setFromCamera(
     new T.Vector2(
@@ -309,7 +314,7 @@ export function pick(e) {
     ),
     cam,
   )
-  const hit = caster.intersectObjects(props.children, true)[0]
+  const hit = !groundOnly && caster.intersectObjects(props.children, true)[0]
   if (hit) {
     let o = hit.object
     while (o.parent !== props) o = o.parent
@@ -319,11 +324,45 @@ export function pick(e) {
   if (!pt || Math.abs(pt.x) >= 5.5 || Math.abs(pt.z) >= 4.5) return -1
   return Math.round(pt.x) + 5 + W * (Math.round(pt.z) + 4)
 }
-const hover = box(scene, '#fff998', 0, 0.05, 0, 0.98, 0.06, 0.98)
+const hover = new T.Mesh(
+  new T.PlaneGeometry(0.96, 0.96),
+  new T.MeshBasicMaterial({
+    color: '#ffe928',
+    transparent: true,
+    opacity: 0.65,
+    depthTest: false,
+    depthWrite: false,
+  }),
+)
+hover.rotation.x = -Math.PI / 2
+hover.renderOrder = 30
+scene.add(hover)
 hover.visible = false
-export function mark(i) {
-  hover.visible = i >= 0
-  if (i >= 0) hover.position.set(...pos(i)).y = 0.08
+// A piece can contain nested groups and share materials with its neighbors.
+const eraseTints = new WeakMap()
+const originals = new Map()
+let highlighted = null
+export function mark(i, erasing = false) {
+  const target = erasing && objects[i]?.userData.erasable ? objects[i] : null
+  if (target !== highlighted) {
+    for (const [mesh, material] of originals) mesh.material = material
+    originals.clear()
+    highlighted = target
+    target?.traverse((mesh) => {
+      if (!mesh.isMesh) return
+      const source = mesh.material
+      if (!eraseTints.has(source)) {
+        const tint = source.clone()
+        tint.color.lerp(new T.Color('#ffe11a'), 0.94)
+        tint.emissive.set('#a38b00')
+        eraseTints.set(source, tint)
+      }
+      originals.set(mesh, source)
+      mesh.material = eraseTints.get(source)
+    })
+  }
+  hover.visible = !erasing && i >= 0
+  if (i >= 0) hover.position.set(...pos(i)).y = 0.005
 }
 const eyesCam = new T.PerspectiveCamera(78, 1, 0.04, 120)
 export function render(t, bot) {
@@ -345,7 +384,7 @@ export function render(t, bot) {
     bot.visible = true
   } else renderer.render(scene, cam)
 }
-export function thumbnails(w) {
+export function thumbnails(w, botOnly = false) {
   const s = new T.Scene(),
     light = new T.DirectionalLight(0xfffafa, 2.1)
   light.position.set(-3, 7, 4)
@@ -354,16 +393,19 @@ export function thumbnails(w) {
   c.position.set(2, 2.6, 5)
   c.lookAt(0, 0.5, 0)
   const images = []
-  renderer.setSize(100, 100, false)
-  for (let k = 0; k < 10; k++) {
+  const size = botOnly ? 240 : 100
+  renderer.setSize(size, size, false)
+  for (let k = 0; k < (botOnly ? 1 : 10); k++) {
     const p = group(s)
     if (k) object(p, k)
     else robot(p, w)
-    if (k === 4 || k === 5) {
+    if (k === 4 || k === 1) {
       p.scale.setScalar(0.75)
       p.position.y = -0.25
     }
-    if (k === 0 || k === 6 || k === 2) p.scale.setScalar(1.27)
+    if (k === 0 || k === 2) p.scale.setScalar(1.27)
+    if (k === 0) p.position.y = -0.16
+    if (k === 5) p.position.y = 0.1
     if (k === 3 || k === 8) p.position.y = 0.25
     renderer.render(s, c)
     images.push(canvas.toDataURL())
@@ -372,13 +414,13 @@ export function thumbnails(w) {
   resize()
   return images
 }
-export function rig(parent, config, color) {
+export function rig(parent, config, color, eyeColor) {
   const root = group(parent),
     base = group(root)
   box(base, color, 0, 0, 0, 1.25, 0.45, 0.72, 0.1)
   box(base, ink, 0.6, 0, 0, 0.09, 0.34, 0.61)
   for (const z of [-0.15, 0.15])
-    box(base, '#94ffff', 0.65, 0, z, 0.05, 0.14, 0.08)
+    box(base, eyeColor || '#94ffff', 0.65, 0, z, 0.05, 0.14, 0.08)
   const parts = [base],
     len = config.length / 100
   for (let i = 0; i < config.pairs * 2; i++) {
@@ -393,4 +435,71 @@ export function rig(parent, config, color) {
       parts[i].position.set(x - 2.5, y, z)
       parts[i].quaternion.fromArray(q)
     })
+}
+
+// Share ghost materials across batches without changing the solid robot or world.
+const faded = new WeakMap()
+export function ghost(root, dim = true) {
+  root.traverse((part) => {
+    if (!part.isMesh) return
+    part.userData.solid ??= part.material
+    const solid = part.userData.solid
+    if (!dim) {
+      part.material = solid
+      part.castShadow = part.receiveShadow = true
+      return
+    }
+    if (!faded.has(solid)) {
+      const m = solid.clone()
+      m.transparent = true
+      m.opacity = 0.17
+      m.depthWrite = false
+      faded.set(solid, m)
+    }
+    part.material = faded.get(solid)
+    part.castShadow = part.receiveShadow = false
+  })
+}
+
+let crownMaterial
+export function crown(model) {
+  if (!crownMaterial) {
+    const art = document.createElement('canvas')
+    art.width = 128
+    art.height = 96
+    const g = art.getContext('2d')
+    g.lineJoin = 'round'
+    g.strokeStyle = '#673414'
+    g.lineWidth = 9
+    g.fillStyle = '#ffdc26'
+    g.beginPath()
+    for (const [x, y] of [
+      [10, 24],
+      [42, 44],
+      [64, 9],
+      [86, 44],
+      [118, 24],
+      [102, 84],
+      [26, 84],
+    ])
+      g.lineTo(x, y)
+    g.closePath()
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#fff9bc'
+    g.fillRect(35, 64, 58, 8)
+    const map = new T.CanvasTexture(art)
+    map.colorSpace = T.SRGBColorSpace
+    crownMaterial = new T.SpriteMaterial({
+      map,
+      depthWrite: false,
+      depthTest: false,
+    })
+  }
+  const marker = new T.Sprite(crownMaterial)
+  marker.scale.set(0.64, 0.48, 1)
+  marker.position.y = 1.85
+  marker.renderOrder = 50
+  model.add(marker)
+  return marker
 }

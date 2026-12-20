@@ -15,10 +15,62 @@ try {
   p.on('console', (msg) => {
     if (msg.type() === 'error') console.log(msg.text())
   })
-  await p.goto(process.env.URL || 'http://127.0.0.1:5173')
-  await p.waitForTimeout(1800)
+  await p.goto((process.env.URL || 'http://127.0.0.1:5173')+'/?community')
+  await p.waitForSelector('.tourArt')
+  await p.screenshot({ path: '/tmp/rl-tour.png' })
+  for (let step = 0; step < 3; step++) await p.click('[data-act=nextStep]')
+  await p.waitForSelector('#preview')
+  await p.screenshot({ path: '/tmp/bot-start.png' })
+  assert.equal(await p.locator('[data-shape]').count(), 0)
+  await p.fill('#botName', 'TestBot_42')
+  await p.click('[data-color="#348cff"]')
+  await p.click('[data-color="#ff78ae"]')
+  await p.click('[data-act=applyBot]')
+  await p.reload()
+  await p.waitForSelector('[data-act=help]')
+  assert.equal(await p.locator('dialog[open]').count(), 0)
+  await p.click('[data-act=help]')
+  assert.equal(await p.locator('.guide').count(), 9)
+  await p.click('[data-act=helpDone]')
+  await p.waitForTimeout(500)
   await p.screenshot({ path: '/tmp/rlview.png' })
   const click = (id) => p.locator('[data-act="' + id + '"]').click()
+  await click('title')
+  await click('map5')
+  const starRules = p
+    .locator('aside option')
+    .filter({ hasText: 'Pick up a star' })
+  await click('mode1')
+  assert.equal(await starRules.count(), 0)
+  await click('add')
+  assert.equal(
+    await p
+      .locator('aside select')
+      .last()
+      .locator('option:checked')
+      .innerText(),
+    'Move away',
+  )
+  await click('mode0')
+  await click('part2')
+  await p.mouse.click(600, 429)
+  await click('mode1')
+  assert.ok((await starRules.count()) > 0)
+  await p.locator('input[aria-label="Pick up a star"]').fill('42')
+  await p.locator('input[aria-label="Pick up a star"]').blur()
+  await click('mode0')
+  await click('tool-1')
+  await p.mouse.click(600, 429)
+  await click('mode1')
+  assert.equal(await starRules.count(), 0)
+  await click('undo')
+  await click('openTeach')
+  assert.equal(
+    await p.locator('input[aria-label="Pick up a star"]').inputValue(),
+    '42',
+  )
+  await click('title')
+  await click('map0')
   await click('part1')
   await p.mouse.click(600, 429)
   assert.equal(await p.locator('[data-act=undo]').isEnabled(), true)
@@ -36,12 +88,21 @@ try {
   )
   await click('leave')
   await click('mode1')
+  assert.equal(await p.locator('aside input[type=checkbox]').count(), 0)
+  assert.match(await p.innerText('aside'), /Touching lava ends the try/)
+  assert.match(await p.innerText('aside'), /tile closer/)
   await click('startTeach')
   await p.waitForFunction(() =>
-    document.querySelector('#feedback').textContent.includes('Try'),
+    document.querySelector('#feedback').textContent.includes('♛'),
   )
+  await click('mode2')
+  assert.match(await p.innerText('[data-act=replay]'), /Stop/)
+  await p.screenshot({ path: '/tmp/rl-training.png' })
   await click('stats')
   await click('replay')
+  await p.waitForFunction(() =>
+    document.querySelector('#feedback').textContent.includes('Learned run'),
+  )
   await click('save')
   await click('share')
   await p.waitForFunction(
@@ -76,6 +137,7 @@ try {
     const after = await p.evaluate(
       async () => await (await fetch('/api/daily')).json(),
     )
+    assert.equal(after.me.alias, 'TestBot_42')
     assert.equal(after.rows.length, before.rows.length + 1)
     const again = await p.evaluate(
       async (date) =>

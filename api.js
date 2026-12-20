@@ -1,3 +1,5 @@
+import { setupCommunity } from './community.js'
+import { validName } from './profile.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { contest, day } from './daily.js'
@@ -8,10 +10,11 @@ const db = new DatabaseSync(folder + '/scores.sqlite')
 db.exec(
   'CREATE TABLE IF NOT EXISTS scores (day TEXT, player TEXT, alias TEXT, points INTEGER, PRIMARY KEY(day,player))',
 )
+const community = setupCommunity(db)
 const counts = new Map()
 setInterval(() => counts.clear(), 60000).unref()
 export async function api(req, res, next) {
-  if (req.url !== '/api/daily') return next()
+  if (!req.url.startsWith('/api/')) return next()
   res.setHeader('Content-Type', 'application/json')
   res.setHeader('Cache-Control', 'no-store')
   const send = (data, status = 200) => {
@@ -19,9 +22,11 @@ export async function api(req, res, next) {
     res.end(JSON.stringify(data))
   }
   try {
-    let id = req.headers.cookie?.match(
-      /(?:^|; *)rlid=([a-f0-9-]{36})(?:;|$)/,
-    )?.[1]
+    const account = await community(req, res, send)
+    if (req.url !== '/api/daily') return
+    let id =
+      account ||
+      req.headers.cookie?.match(/(?:^|; *)rlid=([a-f0-9-]{36})(?:;|$)/)?.[1]
     if (!id) {
       if (req.method !== 'GET') return send({ error: 'Reload to join.' }, 400)
       id = randomUUID()
@@ -38,15 +43,16 @@ export async function api(req, res, next) {
         db
           .prepare('SELECT alias,points FROM scores WHERE day=? AND player=?')
           .get(today, id)
+    const seed = account ? account.slice(7) : id
     const alias =
       ['Sunny', 'Tiny', 'Happy', 'Swift', 'Lucky', 'Mighty', 'Brave', 'Turbo'][
-        parseInt(id[0], 16) % 8
+        parseInt(seed[0], 16) % 8
       ] +
       ['Panda', 'Otter', 'Duck', 'Frog', 'Koala', 'Fox', 'Bot', 'Bee'][
-        parseInt(id[1], 16) % 8
+        parseInt(seed[1], 16) % 8
       ] +
       ' ' +
-      id.slice(2, 6).toUpperCase()
+      seed.slice(2, 6).toUpperCase()
     if (req.method === 'POST') {
       if (
         req.headers['content-type'] !== 'application/json' ||
@@ -58,7 +64,12 @@ export async function api(req, res, next) {
         raw += c
         if (raw.length > 512) return send({}, 413)
       }
-      const { date, values } = JSON.parse(raw)
+      const { date, values, name } = JSON.parse(raw)
+      if (name !== undefined && !validName(name))
+        return send(
+          { error: 'Use 2–16 letters, numbers, underscores or dashes.' },
+          400,
+        )
       if (date !== today)
         return send({ error: 'A new day has started. Reopen Daily.' }, 409)
       if (
@@ -76,7 +87,7 @@ export async function api(req, res, next) {
         db.prepare('INSERT OR IGNORE INTO scores VALUES(?,?,?,?)').run(
           today,
           id,
-          alias,
+          name ?? alias,
           score,
         )
       }
@@ -91,7 +102,7 @@ export async function api(req, res, next) {
       me.rank = db
         .prepare('SELECT COUNT(*)+1 AS r FROM scores WHERE day=? AND points>?')
         .get(today, me.points).r
-    send({ date: today, rows, alias, me })
+    send({ date: today, rows, alias: me?.alias ?? alias, me })
   } catch {
     send({ error: 'Could not read the challenge.' }, 400)
   }

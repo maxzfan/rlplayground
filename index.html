@@ -5,16 +5,20 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>RL Playground</title>
   </head>
-  <body>
+  <body style="visibility:hidden">
     <header>
       <div class="brand">
         <div class="logo"><i></i><i></i></div>
         RL Playground
       </div>
       <nav>
-        <button id="free" class="on"></button><button id="daily"></button>
+        <button id="daily"></button><button id="free" class="on"></button
+        ><button id="worlds">Worlds</button>
       </nav>
-      <div class="row" id="actions"></div>
+      <div class="row" id="headerRight">
+        <div class="row" id="actions"></div>
+        <button id="signin" class="soft">Sign in</button>
+      </div>
     </header>
     <main>
       <canvas id="world" aria-label="3D playground"></canvas>
@@ -27,7 +31,8 @@
       <div id="feedback"></div>
       <div id="toast" hidden></div>
     </main>
+    <section id="gallery" hidden></section>
     <dialog></dialog>
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="/entry.js"></script>
   </body>
 </html>

@@ -6,8 +6,8 @@ export const types = [
   'Star',
   'Lava',
   'Flag',
-  'Tree',
-  'Ball',
+  'Bush',
+  null, // Reserved for old maps.
   'Spring',
   'Ice',
   'Gate',
@@ -20,9 +20,9 @@ export const levels = [
       '..T.....T..',
       '...###...F.',
       '.T...#..##.',
-      '...*.#.....',
+      '...*.#..*..',
       '.##..#.~.T.',
-      '.....#.*...',
+      '.....#.....',
       '.B.#...##..',
       '...#.~...T.',
       'T......T...',
@@ -59,18 +59,18 @@ export const levels = [
     ],
   ],
   [
-    'Kick Off',
-    'Push the ball onto the flag.',
+    'Bush Hop',
+    'Jump over the hedge using a spring.',
     [
-      'T.........T',
-      '...........',
-      '...#...#...',
-      '...........',
-      '.B..O....F.',
-      '...........',
-      '...#...#...',
-      '...........',
-      'T.........T',
+      '.....T.....',
+      '..*..T..*..',
+      '.....T.....',
+      '.....T.....',
+      '.B..ST...F.',
+      '.....T.....',
+      '.....T.....',
+      '.....T.....',
+      '.....T.....',
     ],
   ],
   [
@@ -106,20 +106,20 @@ export function level(i) {
     map,
     body: 'Wheels',
     color: '#ffba17',
+    eyeColor: '#93ffff',
     eyes: false,
     hinge: 35,
     gravity: 10,
     wind: 0,
     limit: 64,
     rules: [
-      ['Flag', 100, true],
-      ['Star', 12, false],
-      ['Lava', -30, true],
-      ['Crash', -3, false],
-      ['Closer', 1, false],
-      ['Step', -0.7, false],
-      ['Gate', 20, false],
-      ['Push', i === 3 ? 2 : 0, false],
+      ['Flag', 100],
+      ['Star', 12],
+      ['Lava', -30],
+      ['Crash', -3],
+      ['Closer', 1],
+      ['Step', -0.7],
+      ['Gate', 20],
     ],
   }
 }
@@ -132,7 +132,6 @@ export const events = [
   'Closer',
   'Step',
   'Gate',
-  'Push',
   'Jump',
   'Ice',
   'Farther',
@@ -142,26 +141,49 @@ export const names = [
   'Reach the flag',
   'Pick up a star',
   'Touch lava',
-  'Bump a wall',
-  'Goal progress',
+  'Hit a barrier or edge',
+  'Closer to flag',
   'Take a step',
   'Pass a gate',
-  'Push the ball',
   'Jump',
   'Slide on ice',
   'Move away',
   'Visit a new tile',
 ]
+export function availableEvents(w) {
+  const pieces = new Set(w.map.map((k) => types[k]))
+  return events.filter((event) => {
+    switch (event) {
+      case 'Jump':
+        return pieces.has('Spring') || w.body === 'Thrusters'
+      case 'Flag':
+      case 'Closer':
+      case 'Farther':
+        return pieces.has('Flag')
+      case 'Star':
+      case 'Lava':
+      case 'Ice':
+      case 'Gate':
+        return pieces.has(event)
+      // Even an empty island has solid edges.
+      default:
+        return true
+    }
+  })
+}
+
 export function engine(w) {
+  const available = availableEvents(w)
+  const activeRules = w.rules.filter(([event]) => available.includes(event))
   const m = w.map,
     goal = m.indexOf(4),
     items = m.map((v, i) => (v === 2 || v === 9 ? i : -1)).filter((i) => i >= 0)
   const required = items.reduce((a, t, j) => (m[t] === 9 ? a | (1 << j) : a), 0)
-  const start = () => ({ p: m.indexOf(0), b: m.indexOf(6), mask: 0 })
+  const start = () => ({ p: m.indexOf(0), mask: 0 })
   const dist = (p) =>
     Math.abs((p % W) - (goal % W)) +
     Math.abs(Math.floor(p / W) - Math.floor(goal / W))
-  const key = (s) => s.p + 100 * (s.b + 1) + 10000 * s.mask
+  const key = (s) => s.p + 10000 * s.mask
   const blocked = (a, b) =>
     b < 0 ||
     b >= W * H ||
@@ -170,54 +192,50 @@ export function engine(w) {
     m[b] === 5
   const n = w.body === 'Thrusters' ? 8 : 4
   function step(s, a, visited) {
-    let { p, b, mask } = s,
+    let { p, mask } = s,
       d = delta[a % 4],
       jump = a >= 4 || m[p] === 7
-    let q = p + d * (jump ? (w.gravity < 7 ? 3 : 2) : 1),
-      hit = blocked(p, q),
-      push = false
-    if (!hit && q === b) {
-      if (blocked(b, b + d)) hit = true
-      else {
-        b += d
-        push = true
-      }
-    }
+    const stride = jump ? (w.gravity < 7 ? 3 : 2) : 1
+    let q = p + d * stride,
+      hit = blocked(p, q)
+    // The landing square must be clear. Only walls block the flight path.
+    for (let step = 1; step < stride; step++)
+      if (m[p + d * step] === 1) hit = true
+    if (hit) jump = false
     if (hit) q = p
     const ice = !hit && m[q] === 8
-    while (!hit && m[q] === 8 && !blocked(q, q + d) && q + d !== b) q += d
+    while (!hit && m[q] === 8 && !blocked(q, q + d)) q += d
     const j = items.indexOf(q),
       fresh = j >= 0 && !(mask & (1 << j))
     if (fresh) mask |= 1 << j
-    const win = (b >= 0 ? b : q) === goal && (mask & required) === required
-    const diff = dist(b >= 0 ? s.b : p) - dist(b >= 0 ? b : q)
+    const lava = m[q] === 3
+    const win = !lava && q === goal && (mask & required) === required
+    const diff = dist(p) - dist(q)
     const flags = {
       Step: true,
       Flag: win,
       Crash: hit,
-      Push: push,
       Jump: jump,
       Ice: ice,
       Star: fresh && m[q] === 2,
       Gate: fresh && m[q] === 9,
-      Lava: m[q] === 3,
+      Lava: lava,
       Closer: diff !== 0,
       Farther: diff < 0,
       Explore: !visited.has(q),
     }
-    let r = 0,
-      end = false
-    for (const [e, v, t] of w.rules)
+    const end = lava || win
+    let r = 0
+    for (const [e, v] of activeRules)
       if (flags[e]) {
         r += e === 'Closer' ? v * diff : v
-        end ||= t
       }
     visited.add(q)
-    return { p: q, b, mask, r, end, win, jump, flags }
+    return { p: q, mask, r, end, win, jump, flags }
   }
   return { start, step, key, n, items }
 }
-export function trainer(w, demo = [], random = Math.random) {
+export function trainer(w, demo = [], random = Math.random, {alpha = 0.38, gamma = 0.96} = {}) {
   const { start, step, key, n } = engine(w),
     table = new Map()
   const row = (s) => {
@@ -258,7 +276,7 @@ export function trainer(w, demo = [], random = Math.random) {
     for (let i = trace.length - 1; i >= 0; i--) {
       const [q, a, t] = trace[i],
         next = row(t)
-      q[a] += 0.38 * (t.r + (t.end ? 0 : 0.96 * next[arg(next)]) - q[a])
+      q[a] += alpha * (t.r + (t.end ? 0 : gamma * next[arg(next)]) - q[a])
     }
     if (sum > best) {
       best = sum
@@ -277,4 +295,14 @@ export function trainer(w, demo = [], random = Math.random) {
     return { count, best, success, history, policy, record }
   }
   return { episode, snapshot }
+}
+
+// Only completed actions count. A failed run drops out while others are active.
+export function liveLeader(bots, current) {
+  const eligible = bots.filter((b) => !b.done || b.arrived.win)
+  const pool = eligible.length ? eligible : bots
+  return pool.reduce(
+    (best, b) => (b.total > best.total + 1e-9 ? b : best),
+    pool.includes(current) ? current : pool[0],
+  )
 }

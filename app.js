@@ -1,8 +1,24 @@
+const labQuery = new URLSearchParams(location.search)
+const labSettings = {}
+for (const name of ['alpha','gamma']) {
+  const raw = labQuery.get(name)
+  if(labQuery.has('sandbox') && raw && +raw >= 0 && +raw <= 1) labSettings[name] = +raw
+}
+if(Object.keys(labSettings).length === 2){
+ const back = document.querySelector('header a')
+ if(back) back.href='/#learn/06'
+ if(back) back.textContent = '← Learn  ·  α '+labSettings.alpha+'  γ '+labSettings.gamma
+}
+import { communityUI, apiCall } from './worlds.js'
+import { validName } from './profile.js'
+const playerName = () =>
+  validName(localStorage.botName) ? localStorage.botName : ''
 import '@fontsource-variable/nunito'
 import './style.css'
 import {
   createIcons,
   Boxes,
+  Globe,
   Trophy,
   Share2,
   Save,
@@ -34,6 +50,7 @@ import {
   Camera,
   Gamepad2,
   HelpCircle,
+  Info,
   Download,
   Copy,
   ChevronRight,
@@ -42,10 +59,20 @@ import {
   History,
   Video,
 } from 'lucide'
-import { level, levels, engine, types, names, events } from './learn.js'
+import {
+  level,
+  levels,
+  engine,
+  types,
+  names,
+  events,
+  availableEvents,
+  liveLeader,
+} from './learn.js'
 import { daily } from './daily.js'
 import {
   cam,
+  cameraGestures,
   home,
   controls,
   objects,
@@ -55,9 +82,10 @@ import {
   mark,
   pick,
   robot,
-  object,
   render,
   thumbnails,
+  ghost,
+  crown,
 } from './scene'
 const $ = (id) => document.getElementById(id),
   panel = document.querySelector('aside'),
@@ -66,6 +94,7 @@ const icons = () =>
   createIcons({
     icons: {
       Boxes,
+      Globe,
       Trophy,
       Share2,
       Save,
@@ -97,6 +126,7 @@ const icons = () =>
       Camera,
       Gamepad2,
       HelpCircle,
+      Info,
       Download,
       Copy,
       ChevronRight,
@@ -168,7 +198,22 @@ const options = (items, current) =>
         '</option>',
     )
     .join('')
-let w = level(0),
+function appearance({ color, eyeColor, body }) {
+  return { color, eyeColor, body }
+}
+function fresh(i) {
+  const world = level(i)
+  try {
+    const saved = JSON.parse(localStorage.botStyle)
+    if (
+      saved &&
+      [saved.color, saved.eyeColor].every((c) => /^#[0-9a-f]{6}$/i.test(c))
+    )
+      Object.assign(world, { color: saved.color, eyeColor: saved.eyeColor })
+  } catch {}
+  return world
+}
+let w = fresh(0),
   mode = 0,
   tool = -2,
   undo = [],
@@ -181,6 +226,8 @@ let w = level(0),
   paused = false,
   speed = 1,
   bots = [],
+  leader = null,
+  marker = null,
   sim,
   manual = false,
   follow = 0,
@@ -198,6 +245,8 @@ function stop() {
   manual = false
   paused = false
   bots = []
+  leader = null
+  marker = null
   actors.clear()
   objects.forEach((o) => (o.visible = true))
   $('feedback').textContent = ''
@@ -233,6 +282,19 @@ function history(from, to) {
 function load(project) {
   stop()
   w = project.w
+  // Older saves stored an optional Finish toggle as the third field.
+  const hadBall = w.map.includes(6)
+  if (hadBall) {
+    w.map = w.map.map((k) => (k === 6 ? -1 : k))
+    project.demo = []
+    project.snap = null
+    project.past = []
+    toast('This older map now uses the flag. Train a new route.')
+  }
+  w.eyeColor ??= '#93ffff'
+  w.rules = w.rules
+    .filter(([event]) => event !== 'Push')
+    .map(([event, points]) => [event, points])
   demo = project.demo || []
   snap = project.snap
   past = project.past || []
@@ -244,6 +306,7 @@ function load(project) {
   setMode(challenge ? 1 : 0)
 }
 function setMode(i) {
+  if (i === 2 && mode === 2) return
   if (challenge && i === 0) return
   stop()
   mode = i
@@ -271,7 +334,7 @@ function templates() {
             '<b>' + name + '</b><small>' + hint + '</small>',
             () => {
               modal.close()
-              load({ w: level(i) })
+              load({ w: fresh(i) })
             },
           ),
         )
@@ -343,33 +406,90 @@ async function copy(text) {
   }
 }
 function help() {
+  const guide = [
+    'Drag your bot to set its starting tile. Choose Bot to change its body and colors.',
+    'Stops walking, sliding and jumping. Find a way around it.',
+    'Collect it once per try for the points you set in Teach.',
+    'Landing here ends the try. You can jump over it.',
+    'Reach the flag to finish. Visit all gates first if the map has any.',
+    'Blocks walking and sliding. Jump over it with a spring or thrusters.',
+    null,
+    'Launches your next move. Skip one tile, or two when gravity is below 7. Land on an open tile.',
+    'Slide straight until you reach dry ground or an obstacle.',
+    'Pass through each blue gate once, in any order, to unlock the flag.',
+  ]
   show(
     'How to play',
-    '<p><b>1 · Build</b> Pick a piece below and tap a tile. Drag pieces to move them. Drag empty space to orbit, right-drag to pan and scroll to zoom.</p><p><b>2 · Teach</b> Pick what earns points. Goal progress also takes points away for going backwards. The bot memorizes which moves earn the most future points from each spot.</p><p><b>3 · Play</b> Watch practice runs. Try a race against the earlier brains or show a route using arrow keys. Editing the world or its rules starts a new brain.</p><p>Spring pads launch the next move over one tile. Ice slides until dry ground. Collect all blue gates before finishing. When a ball is present, get it to the flag.</p>' +
+    '<p><b>Build</b> Pick a piece, then tap a tile. Click the same tile again with the same piece to remove it. Drag to rotate the map, right-drag to pan and scroll to zoom. Select lets you drag a piece to move it.</p><p><b>Teach</b> Set points for each move. Closer to flag also subtracts points for moving away.</p><p><b>Play</b> The crown marks the highest score in the group. Even the top bot can fail. Choose Stop &amp; test to watch what it learned.</p><h3>Meet the pieces</h3>' +
+      types
+        .map((type, i) =>
+          type
+            ? '<div class="guide"><img alt="" src="' +
+              images[i] +
+              '"><div><b>' +
+              type +
+              '</b><p>' +
+              guide[i] +
+              '</p></div></div>'
+            : '',
+        )
+        .join('') +
+      '<h3>Bot bodies</h3><p>Wheels roll and legs walk one tile per move. Thrusters let your bot choose to jump as well. Every body can use springs. Daily uses wheels for everyone.</p>' +
+      btn(
+        'tourHelp',
+        'map',
+        'Show walkthrough',
+        () => tour(0, true),
+        'soft wide',
+      ) +
       btn('helpDone', '', 'Got it', () => modal.close(), 'primary wide'),
   )
 }
 $('free').innerHTML = icon('boxes') + 'Playground'
 $('daily').innerHTML = icon('trophy') + 'Daily'
+$('worlds').innerHTML = icon('globe') + 'Worlds'
+function leaveGallery() {
+  $('gallery').hidden = true
+  document.querySelector('main').hidden = false
+  $('actions').hidden = false
+  $('worlds').classList.remove('on')
+  draw()
+  window.dispatchEvent(new Event('resize'))
+}
 $('free').onclick = () => {
+  if (!$('gallery').hidden) {
+    leaveGallery()
+    if (!challenge) return
+  }
   if (lab) lab.exit()
   if (challenge) {
     challenge = null
     load(freeSave)
   } else templates()
 }
-$('daily').onclick = () => (challenge ? board() : join())
+$('daily').onclick = () => {
+  if (!$('gallery').hidden) leaveGallery()
+  challenge ? board() : join()
+}
 function zoom(n) {
   cam.zoom = Math.min(4, Math.max(0.45, cam.zoom * n))
   cam.updateProjectionMatrix()
 }
 function choose(k) {
+  lastBuild = null
   tool = k
   panel.hidden = true
   mark(-1)
   draw()
 }
+let thumbKey
 function draw() {
+  cameraGestures(mode === 0 && tool === -3)
+  const key = JSON.stringify(appearance(w))
+  if (key !== thumbKey) {
+    images[0] = thumbnails({ ...w, eyes: false }, true)[0]
+    thumbKey = key
+  }
   const d = !!challenge
   $('daily').classList.toggle('on', d)
   $('free').classList.toggle('on', !d)
@@ -404,20 +524,21 @@ function draw() {
     )
     .join('')
   $('camera').innerHTML =
-    btn('plus', 'plus', '', () => zoom(1.22), '', 'Zoom in') +
-    btn('minus', 'minus', '', () => zoom(0.82), '', 'Zoom out') +
+    btn('plus', 'plus', 'Zoom in', () => zoom(1.22), '', 'Zoom in') +
+    btn('minus', 'minus', 'Zoom out', () => zoom(0.82), '', 'Zoom out') +
     btn(
       'home',
       'house',
-      '',
+      'Reset view',
       () => {
         follow = 0
         home()
+        if (mode === 2) playBar()
       },
       '',
       'Reset view',
     ) +
-    btn('help', 'help-circle', '', help, '', 'Help')
+    btn('help', 'help-circle', 'Help', help, '', 'Help')
   $('tools').hidden = mode !== 0
   $('tools').innerHTML =
     [
@@ -426,30 +547,38 @@ function draw() {
       ['eraser', 'Erase', -1],
     ]
       .map(([ic, t, k]) =>
-        btn('tool' + k, ic, '', () => choose(k), tool === k ? 'active' : '', t),
+        btn(
+          'tool' + k,
+          ic,
+          k === -2 ? 'Select' : t,
+          () => choose(k),
+          tool === k ? 'active' : '',
+          t,
+        ),
       )
       .join('') +
-    btn('settings', 'settings-2', '', environment, '', 'World settings')
-  controls.mouseButtons.LEFT = tool === -3 ? 2 : 0
+    btn('settings', 'settings-2', 'Settings', environment, '', 'World settings')
   $('world').style.cursor =
     tool === -3 ? 'grab' : tool >= -1 ? 'crosshair' : 'default'
   if (!mode)
     $('tray').innerHTML = types
       .map((type, i) =>
-        btn(
-          'part' + i,
-          '',
-          '<img src="' + images[i] + '" alt="">' + type,
-          () => {
-            if (i === 0) {
-              body()
-              return
-            }
-            choose(tool === i ? -2 : i)
-          },
-          'piece ' + (tool === i ? 'active' : ''),
-          type,
-        ),
+        !type
+          ? ''
+          : btn(
+              'part' + i,
+              '',
+              '<img src="' + images[i] + '" alt="">' + type,
+              () => {
+                if (i === 0) {
+                  body()
+                  return
+                }
+                choose(tool === i ? -2 : i)
+              },
+              'piece ' + (tool === i ? 'active' : ''),
+              type,
+            ),
       )
       .join('')
   if (mode === 1)
@@ -458,7 +587,7 @@ function draw() {
       btn(
         'startTeach',
         'play',
-        d ? 'Test my rewards' : 'Start learning',
+        d ? 'Test my rewards' : snap ? 'Watch learned run' : 'Start learning',
         () => setMode(2),
         'green',
       )
@@ -479,7 +608,7 @@ function environment() {
         'rotate-ccw',
         'Reset map',
         () => {
-          edit(() => (w = level(w.i)))
+          edit(() => (w = fresh(w.i)))
           panel.hidden = true
         },
         'soft wide',
@@ -524,10 +653,15 @@ function wire() {
 function body() {
   choose(-2)
   side(
-    'My bot',
-    '<p>Drag your bot on the island to choose a starting spot.</p><label class="card">Color <input data-k="color" type="color" value="' +
-      w.color +
-      '"></label><label class="card">Body<select data-k="body">' +
+    playerName() || 'My bot',
+    btn(
+      'styleBot',
+      'settings-2',
+      'Customize bot',
+      () => designer(false),
+      'soft wide',
+    ) +
+      '<p>Drag your bot on the island to choose a starting spot.</p><label class="card">Movement<select data-k="body">' +
       ['Wheels', 'Legs', 'Thrusters']
         .map(
           (x) =>
@@ -547,30 +681,48 @@ function body() {
   )
   wire()
 }
+function distanceHint(value) {
+  const sign = (n) => (n > 0 ? '+' + n : String(n))
+  return (
+    'Bot' +
+    ' moves one tile closer to the flag → ' +
+    sign(value) +
+    ' pts. One tile farther → ' +
+    sign(-value) +
+    ' pts. Distance counts rows and columns, ignoring walls.'
+  )
+}
 function teach() {
+  const allowed = availableEvents(w)
+  const labels = allowed.map((event) => names[events.indexOf(event)])
+  // Keep original indexes for edits, saved settings and Daily's fixed scoring format.
+  const visible = w.rules
+    .map((rule, i) => ({ rule, i }))
+    .filter(({ rule }) => allowed.includes(rule[0]))
   const d = !!challenge
   side(
     d ? 'Daily rewards' : 'Teach your bot',
     '<p>' +
       (d
         ? 'Tune the points, then test your bot. Only the official score counts.'
-        : 'Give points for good moves. Take them away for mistakes. Tick Finish to end a try.') +
+        : 'Give points for good moves. Take them away for mistakes.') +
       '</p>' +
-      w.rules
+      '<p>' +
+      (w.map.includes(3) ? 'Touching lava ends the try. ' : '') +
+      (w.map.includes(9) ? 'Pass every gate first. ' : '') +
+      'Reach the flag to finish.' +
+      '</p>' +
+      visible
         .map(
-          ([e, v, t], i) =>
+          ({ rule: [e, v], i }) =>
             '<div class="card"><div>' +
             (d
               ? names[events.indexOf(e)]
               : '<select style="max-width:136px" data-event="' +
                 i +
                 '">' +
-                options(names, events.indexOf(e)) +
-                '</select><br><label><input data-end="' +
-                i +
-                '" type="checkbox" ' +
-                (t ? 'checked' : '') +
-                '>Finish</label>') +
+                options(labels, allowed.indexOf(e)) +
+                '</select>') +
             '</div><input aria-label="' +
             names[events.indexOf(e)] +
             '" type="number" min="-200" max="200" step="0.1" data-val="' +
@@ -591,7 +743,13 @@ function teach() {
                   '',
                   'Remove rule',
                 )) +
-            '</div>',
+            '</div><p class="distance" data-hint="' +
+            i +
+            '" ' +
+            (e === 'Closer' ? '' : 'hidden') +
+            '>' +
+            distanceHint(v) +
+            '</p>',
         )
         .join('') +
       (d
@@ -602,12 +760,14 @@ function teach() {
             'Add a rule',
             () => {
               if (w.rules.length >= 20) return toast('20 rules maximum')
-              edit(() => w.rules.push(['Jump', 1, false]))
+              const next =
+                allowed.find((event) => !w.rules.some(([e]) => e === event)) ??
+                'Step'
+              edit(() => w.rules.push([next, 1]))
               teach()
             },
             'soft wide',
-          )) +
-      '<p>Goal progress is positive toward the flag and negative away from it.</p>',
+          )),
   )
   panel.querySelectorAll('input,select').forEach(
     (el) =>
@@ -618,14 +778,22 @@ function teach() {
             el.value = Math.max(-200, Math.min(200, Number(el.value) || 0))
             w.rules[a.val][1] = +el.value
           }
-          if (a.event != null) w.rules[a.event][0] = events[el.value]
-          if (a.end != null) w.rules[a.end][2] = el.checked
+          if (a.event != null) w.rules[a.event][0] = allowed[el.value]
+          const i = a.event ?? a.val
+          if (i != null) {
+            const hint = panel.querySelector('[data-hint="' + i + '"]')
+            hint.hidden = w.rules[i][0] !== 'Closer'
+            hint.textContent = distanceHint(w.rules[i][1])
+            panel
+              .querySelector('[data-val="' + i + '"]')
+              .setAttribute('aria-label', names[events.indexOf(w.rules[i][0])])
+          }
         })
       }),
   )
 }
 function place(i, k, from = -1) {
-  if (i < 0 || from === i) return
+  if (i < 0 || from === i || (from < 0 && w.map[i] === k)) return
   if (w.map[i] === 0 || w.map[i] === 4)
     return toast('Move the bot or flag to another tile first.')
   if (
@@ -636,19 +804,44 @@ function place(i, k, from = -1) {
     return toast('Up to 8 stars and gates per map')
   edit(() => {
     if (from >= 0) w.map[from] = -1
-    if ([0, 4, 6].includes(k) && w.map.includes(k)) w.map[w.map.indexOf(k)] = -1
+    if ([0, 4].includes(k) && w.map.includes(k)) w.map[w.map.indexOf(k)] = -1
     w.map[i] = k
   })
 }
-let down
+let down, lastBuild
+function buildAt(i) {
+  const now = performance.now()
+  const repeat = lastBuild?.i === i && now - lastBuild.time < 2200
+  lastBuild = { i, time: now, count: repeat ? lastBuild.count + 1 : 1 }
+  const remove = w.map[i] === tool && tool !== 4
+  place(i, remove ? -1 : tool)
+  if (lastBuild.count >= 2) {
+    toast(
+      'Drag to rotate the map and reach hidden tiles.',
+    )
+    lastBuild = null
+  }
+}
 $('world').addEventListener(
   'pointerdown',
   (e) => {
+    if (!e.isPrimary) {
+      if (down) down.dragged = true
+      return
+    }
     if (mode !== 0 || e.button !== 0 || tool === -3) return
-    const i = pick(e),
+    const i = pick(e, tool >= 0),
       moving = i >= 0 && w.map[i] >= 0 && tool === -2
-    down = { i, x: e.clientX, y: e.clientY, moving }
-    if (moving || tool >= -1) {
+    if (tool === -1) mark(i, true)
+    down = {
+      i,
+      x: e.clientX,
+      y: e.clientY,
+      moving,
+      id: e.pointerId,
+      dragged: false,
+    }
+    if (moving) {
       controls.enabled = false
       $('world').setPointerCapture(e.pointerId)
     }
@@ -656,23 +849,37 @@ $('world').addEventListener(
   true,
 )
 $('world').onpointermove = (e) => {
-  if (!mode && (tool >= -1 || down?.moving)) mark(pick(e))
+  if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5)
+    down.dragged = true
+  if (down?.dragged && !down.moving) {
+    mark(-1)
+    lastBuild = null
+    return
+  }
+  if (!mode && (tool >= -1 || down?.moving))
+    mark(pick(e, tool >= 0 || down?.moving), tool === -1)
 }
 $('world').onpointerleave = () => mark(-1)
 $('world').onpointercancel = () => {
+  mark(-1)
   controls.enabled = true
   down = null
 }
 $('world').onpointerup = (e) => {
-  if (!down) return
+  if (!down || down.id !== e.pointerId) return
   controls.enabled = true
-  const i = pick(e),
-    { x, y, moving, i: from } = down
+  const { x, y, moving, i: from, dragged } = down
+  const i = pick(
+    e,
+    tool >= 0 || (moving && Math.hypot(e.clientX - x, e.clientY - y) > 5),
+  )
   down = null
-  const moved = Math.hypot(e.clientX - x, e.clientY - y) > 5
+  const moved = dragged || Math.hypot(e.clientX - x, e.clientY - y) > 5
   if (mode || i < 0) return
   if (moving && moved) place(i, w.map[from], from)
-  else if (tool >= -1) place(i, tool)
+  else if (moved) return
+  else if (tool >= 0) buildAt(i)
+  else if (tool === -1) place(i, -1)
   else if (!moved) {
     panel.hidden = true
     if (w.map[i] === 0) body()
@@ -721,7 +928,10 @@ async function join() {
     const info = await request()
     freeSave = project()
     challenge = info
-    load({ w: daily(info.date) })
+    const style = fresh(0)
+    load({
+      w: { ...daily(info.date), color: style.color, eyeColor: style.eyeColor },
+    })
     board()
   } catch {
     toast('Daily needs the leaderboard server. Playground works offline.')
@@ -731,8 +941,8 @@ function board() {
   const { date, rows, me, alias } = challenge
   show(
     'Daily · ' + date,
-    '<p>Everyone gets the same map, 400 practice attempts and four tests. Tune the six rewards. Test as often as you like, then submit once per browser. Resets at midnight UTC.</p><div class="card">Each finish earns 200 + 50 per star − steps. No finish earns zero.</div><p>You’re ' +
-      alias +
+    '<p>Everyone gets the same map, 400 practice attempts and four tests. Tune the rewards. Test as often as you like, then submit once per browser. Resets at midnight UTC.</p><div class="card">Each finish earns 200 + 50 per star − steps. No finish earns zero.</div><p>You’re ' +
+      (me?.alias || playerName() || alias) +
       (me ? ' · Rank #' + me.rank + ' · ' + me.points + ' points' : '') +
       '</p>' +
       (snap?.results
@@ -747,7 +957,7 @@ function board() {
             ? btn(
                 'submit',
                 'trophy',
-                'Submit my ranked score',
+                'Submit as ' + (playerName() || alias),
                 submit,
                 'primary wide',
               )
@@ -815,6 +1025,7 @@ async function submit() {
   try {
     challenge = await request({
       date: challenge.date,
+      name: playerName() || undefined,
       values: w.rules.map((r) => r[1]),
     })
     board()
@@ -859,7 +1070,14 @@ function playBar() {
           speed = speed === 1 ? 3 : speed === 3 ? 10 : 1
           playBar()
         }) +
-        btn('replay', 'rotate-ccw', 'Replay', () => replay(), 'soft') +
+        btn(
+          'replay',
+          training ? 'play' : 'rotate-ccw',
+          training ? 'Stop &amp; test' : 'Replay',
+          () => replay(),
+          training ? 'green' : 'soft',
+          training ? 'End practice and test the current brain' : 'Replay',
+        ) +
         (d
           ? btn(
               'results',
@@ -868,28 +1086,25 @@ function playBar() {
               board,
               'primary',
             )
-          : btn(
-              'practice',
-              'play',
-              training ? 'End practice' : 'Practice',
-              () => (training ? replay() : train()),
-              'green',
-            ) +
+          : (training
+              ? ''
+              : btn('practice', 'play', 'Practice again', train, 'green')) +
             btn('drive', 'gamepad-2', 'Show how', demonstrate) +
             btn('race', 'history', 'Race', race)) +
         btn(
           'follow',
           'camera',
-          '',
+          ['Follow', 'Bot view', 'Orbit'][follow],
           () => {
             follow = (follow + 1) % 3
             if (follow !== 2) home()
+            playBar()
             toast(['Orbit view', 'Follow cam', 'Bot view'][follow])
           },
           '',
           'Change camera',
         ) +
-        btn('stats', 'brain', '', stats, '', 'Learning progress')) +
+        btn('stats', 'brain', 'Stats', stats, '', 'Learning progress')) +
     '</div>'
   icons()
 }
@@ -926,7 +1141,7 @@ function stats() {
             'Watch best attempt',
             () => {
               stop()
-              spawn([snap.record])
+              spawn([snap.record], false, 'Best attempt')
               panel.hidden = true
               playBar()
             },
@@ -965,7 +1180,7 @@ function train() {
       past = data.results.map((r) => r.moves)
       worker.terminate()
       worker = null
-      spawn([past[3]])
+      spawn([past[3]], false, 'Daily test')
       playBar()
       board()
       return
@@ -994,7 +1209,7 @@ function train() {
   worker.postMessage(
     d
       ? { date: d.date, values: w.rules.map((r) => r[1]) }
-      : { w, demo, batch: 25 },
+      : { w, demo, batch: 25, settings: labSettings },
   )
 }
 function route() {
@@ -1048,33 +1263,33 @@ function race() {
   toast('Red = early • Blue = midway • Gold = latest')
   playBar()
 }
-function spawn(runs, racing = false) {
+function spawn(runs, racing = false, caption = 'Learned run') {
   sim = engine(w)
   objects[sim.start().p].visible = false
-  if (sim.start().b >= 0) objects[sim.start().b].visible = false
   actors.clear()
-  bots = runs.map((moves, i) => {
+  ended = 0
+  bots = runs.map((moves, original) => {
     const model = robot(actors, {
       ...w,
-      color: racing ? ['#ff425a', '#258aff', '#ffbe00'][i] : w.color,
-      eyes: w.eyes && i === 0,
+      color: racing ? ['#ff425a', '#258aff', '#ffbe00'][original] : w.color,
     })
-    if (i && !racing) model.scale.setScalar(0.68)
+    if (original) styleRunner(model, false)
     const s = sim.start()
     model.position.set(...pos(s.p))
-    let ball
-    if (s.b >= 0) {
-      ball = new model.constructor()
-      actors.add(ball)
-      object(ball, 6)
-      ball.position.set(...pos(s.b))
-    }
     return {
       model,
-      ball,
+      arrived: s,
+      caption: training ? 'Practice' : caption,
+      heading: 0,
+      turn: 0,
+      rolled: 0,
+      label: racing
+        ? ['Early', 'Midway', 'Latest'][original]
+        : 'Bot ' + (original + 1),
       s,
       prev: s,
       moves,
+      steps: 0,
       index: 0,
       total: 0,
       seen: new Set([s.p]),
@@ -1082,11 +1297,56 @@ function spawn(runs, racing = false) {
       done: false,
     }
   })
+  leader = bots[0]
+  marker = bots.length > 1 ? crown(leader.model) : null
+  updateLeader()
+}
+function styleRunner(model, solid) {
+  ghost(model, !solid)
+  model.scale.setScalar(solid ? 1 : 0.86)
+  for (const child of model.children)
+    if (child.userData.sight) child.visible = solid
+}
+function updateLeader() {
+  const next = liveLeader(bots, leader)
+  if (next !== leader) {
+    styleRunner(leader.model, false)
+    styleRunner(next.model, true)
+    next.model.add(marker)
+    leader = next
+  }
+  const b = leader,
+    s = b.arrived
+  sim.items.forEach((j, k) => (objects[j].visible = !(s.mask & (1 << k))))
+  const change = Number((s.r ?? 0).toFixed(1))
+  const label = marker ? '<b>♛ ' + b.label + '</b>' : b.caption
+  const info = s.win
+    ? '🏁 Finished'
+    : s.flags?.Lava
+      ? 'Hit lava'
+      : b.done
+        ? 'Out of steps'
+        : (training ? 'Practice · ' : '') + 'Step ' + b.steps
+  $('feedback').innerHTML =
+    label +
+    ' · ' +
+    info +
+    ' · ' +
+    b.total.toFixed(1) +
+    ' pts' +
+    (change
+      ? '<span class="' +
+        (change < 0 ? 'loss' : '') +
+        '">' +
+        (change > 0 ? '+' : '') +
+        change +
+        '</span>'
+      : '')
 }
 function demonstrate() {
   invalidate()
   manual = true
-  spawn([demo])
+  spawn([demo], false, 'Your turn')
   playBar()
   toast('Drive with arrow keys or WASD. Press Learn my route when ready.')
 }
@@ -1095,7 +1355,12 @@ function drive(a) {
   demo.push(a)
 }
 window.onkeydown = (e) => {
-  if (lab || modal.open || ['INPUT', 'SELECT'].includes(e.target.tagName))
+  if (
+    !$('gallery').hidden ||
+    lab ||
+    modal.open ||
+    ['INPUT', 'SELECT'].includes(e.target.tagName)
+  )
     return
   const a = [
     'arrowright',
@@ -1113,53 +1378,84 @@ window.onkeydown = (e) => {
     choose(-2)
   }
 }
-function advance(b, dt, i) {
+function advance(b, dt) {
   if (b.done) return
   b.time += dt
-  if (b.time >= 1) {
+  const body = b.model
+  while (b.time >= 1) {
+    if (b.index) {
+      const from = pos(b.prev.p),
+        to = pos(b.s.p)
+      b.rolled += Math.hypot(to[0] - from[0], to[2] - from[2]) / 0.2
+      if (b.steps < b.index) {
+        b.arrived = b.s
+        b.steps = b.index
+        b.total += b.s.r
+      }
+    }
     if (b.index >= b.moves.length || b.s.end) {
-      b.model.position.set(...pos(b.s.p))
-      if (b.ball) b.ball.position.set(...pos(b.s.b))
+      body.position.set(...pos(b.s.p))
+      body.rotation.set(0, b.heading, 0)
+      body.userData.legs.forEach((part) => (part.rotation.x = 0))
       if (!manual) b.done = true
+      b.time = 1
       return
     }
-    b.time = 0
+    b.time -= 1
     b.prev = b.s
     const a = b.moves[b.index++]
     b.s = sim.step(b.s, a, b.seen)
-    b.total += b.s.r
-    b.model.rotation.y = [Math.PI / 2, 0, -Math.PI / 2, Math.PI][a % 4]
-    if (!i) {
-      sim.items.forEach((j, k) => (objects[j].visible = !(b.s.mask & (1 << k))))
-      $('feedback').textContent =
-        (training ? 'Try ' + snap.count + '  ·  ' : '') +
-        (b.s.win ? '🏁 ' : '') +
-        b.total.toFixed(1) +
-        ' pts  ' +
-        (b.s.r >= 0 ? '+' : '') +
-        Number(b.s.r.toFixed(1))
-    }
+    const angle = [Math.PI / 2, 0, -Math.PI / 2, Math.PI][a % 4] - b.heading
+    b.turn = Math.atan2(Math.sin(angle), Math.cos(angle))
+    b.heading += b.turn
   }
-  const t = Math.min(1, b.time),
+  const t = b.time,
     u = pos(b.prev.p),
     v = pos(b.s.p)
-  const mix = (a, b) => a + (b - a) * t
-  b.model.position.set(
-    mix(u[0], v[0]),
-    Math.sin(t * Math.PI) * (b.s.jump ? 1.45 : 0.075),
-    mix(u[2], v[2]),
+  const straight = b.moves[b.index] === b.moves[b.index - 1]
+  const ease = t * t * (3 - 2 * t)
+  const stride = b.s.jump
+    ? t
+    : straight
+      ? 0.8 * t + 0.2 * ease
+      : 0.35 * t + 0.65 * ease
+  const mix = (x, y) => x + (y - x) * stride
+  const phase = Math.min(1, t / 0.64)
+  const yaw = b.heading - b.turn * (1 - phase * phase * (3 - 2 * phase))
+  const wave = Math.sin(Math.PI * t)
+  const crash = b.s.flags.Crash
+  const bump = crash ? 0.13 * wave : 0
+  const lift = b.s.jump
+    ? 4 * t * (1 - t) * 1.45
+    : w.body === 'Legs'
+      ? 0.11 * wave
+      : w.body === 'Thrusters'
+        ? 0.085 + 0.035 * wave
+        : 0
+  body.position.set(
+    mix(u[0], v[0]) + Math.sin(yaw) * bump,
+    lift,
+    mix(u[2], v[2]) + Math.cos(yaw) * bump,
   )
-  if (w.body === 'Legs')
-    b.model.userData.legs.forEach(
-      (p, j) =>
-        (p.rotation.x =
-          (Math.sin((b.index + t + j) * Math.PI) * w.hinge * Math.PI) / 180),
-    )
-  if (b.ball) {
-    const a = pos(b.prev.b),
-      c = pos(b.s.b)
-    b.ball.position.set(mix(a[0], c[0]), 0, mix(a[2], c[2]))
-  }
+  const pitch = crash
+    ? -0.15 * wave
+    : b.s.jump
+      ? -0.24 * Math.sin(Math.PI * 2 * t)
+      : 0.028 * wave
+  body.rotation.set(
+    pitch,
+    yaw,
+    -0.095 * Math.sin(Math.PI * phase) * Math.sign(b.turn),
+    'YXZ',
+  )
+  const distance = Math.hypot(v[0] - u[0], v[2] - u[2])
+  body.userData.legs.forEach((part, j) => {
+    if (w.body === 'Legs')
+      part.rotation.x =
+        (Math.sin((b.index + t + j) * Math.PI) * w.hinge * Math.PI) / 180
+    if (w.body === 'Wheels')
+      part.rotation.x = b.rolled + (distance * stride) / 0.2
+  })
 }
 let last = 0,
   ended = 0
@@ -1167,7 +1463,29 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000)
   last = now
   if (bots.length && !paused && !modal.open) {
-    bots.forEach((b, i) => advance(b, dt * (manual ? 10 : 5 * speed), i))
+    // Check the scores after all runners have landed, even at turbo speed.
+    let remaining = dt * (manual ? 10 : 5 * speed)
+    while (remaining > 0) {
+      const slice = Math.min(1, remaining)
+      let landed = false
+      for (const bot of bots) {
+        const before = bot.steps
+        advance(bot, slice)
+        if (bot.steps !== before) landed = true
+      }
+      if (landed) updateLeader()
+      remaining -= slice
+    }
+    // Coincident translucent copies would otherwise pile up into a solid bot.
+    leader.model.visible = true
+    const occupied = [leader.model.position]
+    for (const b of bots) {
+      if (b === leader) continue
+      b.model.visible = !occupied.some(
+        (p) => p.distanceToSquared(b.model.position) < 0.3,
+      )
+      if (b.model.visible) occupied.push(b.model.position)
+    }
     if (bots.every((b) => b.done)) {
       ended += dt
       if (ended > 0.95) {
@@ -1181,11 +1499,11 @@ function frame(now) {
       }
     } else ended = 0
     if (follow) {
-      const m = bots[0].model,
+      const m = leader.model,
         t = m.position.clone()
       t.y += 1.05
-      cam.position.copy(t)
-      controls.target.copy(t)
+      controls.target.lerp(t, 1 - Math.exp(-12 * dt))
+      cam.position.copy(controls.target)
       if (follow === 1) {
         cam.position.z += 6
         cam.position.y += 5
@@ -1211,14 +1529,81 @@ function frame(now) {
     }
     pose(lab.frames[Math.floor(lab.time * 30)])
   }
-  render(now, follow === 2 ? bots[0]?.model : null)
+  if (!$('gallery').hidden) {
+    requestAnimationFrame(frame)
+    return
+  }
+  render(now, follow === 2 ? leader?.model : null)
   requestAnimationFrame(frame)
 }
 let lab, pose, recording
 load({ w })
 requestAnimationFrame(frame)
-if (location.hash === '#daily') join()
-else if (location.hash.startsWith('#world=')) importLink()
+const community = communityUI({
+  images,
+  btn,
+  show,
+  icons,
+  modal,
+  current: () => (challenge ? freeSave.w : w),
+  author: playerName,
+  onAuth: () => {
+    if (challenge) {
+      challenge = null
+      load(freeSave)
+    }
+  },
+  openWorld: (world) => {
+    const previous = challenge ? freeSave : project()
+    try {
+      const saves = JSON.parse(localStorage.worlds || '[]')
+      saves.unshift({ ...previous, time: Date.now() })
+      localStorage.worlds = JSON.stringify(saves)
+    } catch {
+      return show(
+        'Storage full',
+        '<p>Free up space in My saved worlds before opening another map.</p>',
+      )
+    }
+    challenge = null
+    leaveGallery()
+    load({ w: clone(world) })
+    toast('Remix ready. Your previous world is in My saved worlds.')
+  },
+  build: () => {
+    leaveGallery()
+    if (challenge) {
+      challenge = null
+      load(freeSave)
+    }
+    templates()
+  },
+})
+$('worlds').onclick = () => {
+  if (lab) lab.exit()
+  if (mode === 2) setMode(challenge ? 1 : 0)
+  community.browse()
+}
+function destination() {
+  if (location.hash === '#daily') join()
+  else if (location.hash.startsWith('#world=')) importLink()
+  else if (location.hash === '#worlds') community.browse()
+}
+async function startPage() {
+  if(labQuery.has('study') && location.hash==='#daily')return join()
+
+  const account = await community.refresh().catch(() => null)
+  const seen = account?.signed ? account.seen : localStorage.walkthrough === '1'
+  if (seen) {
+    localStorage.walkthrough = '1'
+    return destination()
+  }
+  tour(0)
+  localStorage.walkthrough = '1'
+  if (account?.signed) apiCall('walkthrough', {}).catch(() => {})
+  modal.addEventListener('close', destination, { once: true })
+}
+startPage()
 async function importLink() {
   try {
     const bytes = Uint8Array.from(atob(location.hash.slice(7)), (c) =>
@@ -1261,6 +1646,7 @@ async function importLink() {
       !levels[v.i] ||
       !['Wheels', 'Legs', 'Thrusters'].includes(v.body) ||
       !/^#[0-9a-f]{6}$/i.test(v.color) ||
+      (v.eyeColor !== undefined && !/^#[0-9a-f]{6}$/i.test(v.eyeColor)) ||
       ![v.hinge, v.limit, v.gravity].every(
         (x) => Number.isInteger(x) && x >= 1 && x <= 150,
       ) ||
@@ -1269,10 +1655,10 @@ async function importLink() {
       v.rules.some(
         (a) =>
           !Array.isArray(a) ||
-          !events.includes(a[0]) ||
+          (!events.includes(a[0]) && a[0] !== 'Push') ||
           !Number.isFinite(a[1]) ||
           Math.abs(a[1]) > 200 ||
-          typeof a[2] !== 'boolean',
+          (a.length !== 2 && !(a.length === 3 && typeof a[2] === 'boolean')),
       )
     )
       throw Error()
@@ -1337,7 +1723,7 @@ function workshop() {
       type: 'module',
     })
     actors.clear()
-    pose = rig(actors, cfg, w.color)
+    pose = rig(actors, cfg, w.color, w.eyeColor)
     lab.frames = null
     lab.playing = false
     $('feedback').textContent = 'Trying leg movements…'
@@ -1425,4 +1811,246 @@ function workshop() {
   }
   parts()
   restart()
+}
+
+function designer(first) {
+  const draft = appearance(w)
+  const colors = [
+    '#ffba17',
+    '#ff6046',
+    '#fc70b1',
+    '#9259ff',
+    '#348cff',
+    '#19c28c',
+    '#f5fbff',
+  ]
+  const eyes = [
+    '#93ffff',
+    '#fff9e5',
+    '#ffd338',
+    '#ff78ae',
+    '#c4a7ff',
+    '#83ff82',
+    '#ff7741',
+  ]
+  function palette(key, label, choices) {
+    return (
+      '<div class="paint"><b>' +
+      label +
+      '</b><div>' +
+      choices
+        .map(
+          (c, i) =>
+            '<button type="button" aria-label="' +
+            label +
+            ' ' +
+            ['gold', 'coral', 'pink', 'purple', 'blue', 'green', 'white'][i] +
+            '" data-paint="' +
+            key +
+            '" data-color="' +
+            c +
+            '" style="background:' +
+            c +
+            '"></button>',
+        )
+        .join('') +
+      '<input type="color" aria-label="Custom ' +
+      label +
+      '" value="' +
+      draft[key] +
+      '" data-custom="' +
+      key +
+      '"></div></div>'
+    )
+  }
+  show(
+    first ? 'Make your bot' : 'Customize your bot',
+    '<div class="designer"><div class="studio"><img id="preview" alt="Your bot"></div><div class="nickname"><span><label for="botName">Bot name</label><button type="button" id="nameInfo" aria-label="About your bot name" aria-describedby="nameTip">' +
+      icon('info') +
+      '</button></span><input id="botName" aria-describedby="nameHint" maxlength="16" placeholder="Pick a nickname" autocomplete="off" spellcheck="false"></div><div id="nameTip" role="tooltip">Choose a nickname. It’ll appear on the Daily leaderboard when you submit a score.</div><p id="nameHint" role="alert"></p>' +
+      palette('color', 'Body color', colors) +
+      palette('eyeColor', 'Eye color', eyes) +
+      '<div class="tourActions">' +
+      (first ? btn('tourBack', '', 'Back', () => tour(2), 'soft') : '') +
+      btn(
+        'applyBot',
+        'play',
+        first ? 'Start building' : 'Save my bot',
+        () => {
+          const name = $('botName').value.trim()
+          if (!validName(name)) {
+            $('nameHint').textContent =
+              'Use 2–16 letters or numbers. You can also add a dash or underscore after the first character.'
+            $('nameHint').className = 'invalid'
+            $('botName').focus()
+            return
+          }
+          localStorage.botName = name
+          localStorage.botStyle = JSON.stringify({
+            color: draft.color,
+            eyeColor: draft.eyeColor,
+          })
+          Object.assign(w, draft)
+          modal.close()
+          rebuild(w)
+          draw()
+          if (!first) body()
+        },
+        'primary',
+      ) +
+      '</div></div>',
+  )
+  const info = $('nameInfo')
+  info.onclick = () => info.classList.toggle('pinned')
+  info.onblur = () => info.classList.remove('pinned')
+  info.onkeydown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      info.blur()
+    }
+  }
+  $('botName').oninput = () => {
+    $('nameHint').textContent = ''
+  }
+  $('botName').value =
+    playerName() || 'Pixel' + Math.floor(1000 + Math.random() * 9000)
+  $('botName').onfocus = (e) => e.target.select()
+  $('botName').onkeydown = (e) => {
+    if (e.key === 'Enter') actions.applyBot()
+  }
+  const update = () => {
+    $('preview').src = thumbnails(draft, true)[0]
+    modal
+      .querySelectorAll('[data-paint]')
+      .forEach((b) =>
+        b.setAttribute(
+          'aria-pressed',
+          draft[b.dataset.paint] === b.dataset.color,
+        ),
+      )
+    modal
+      .querySelectorAll('[data-custom]')
+      .forEach((el) => (el.value = draft[el.dataset.custom]))
+  }
+  modal.querySelectorAll('[data-paint]').forEach((b) => {
+    const { paint, color } = b.dataset
+    b.setAttribute(
+      'aria-label',
+      (paint === 'color' ? 'Body' : 'Eyes') +
+        ' ' +
+        (paint === 'color'
+          ? ['gold', 'coral', 'pink', 'purple', 'blue', 'green', 'white'][
+              colors.indexOf(color)
+            ]
+          : ['aqua', 'white', 'yellow', 'pink', 'lavender', 'green', 'orange'][
+              eyes.indexOf(color)
+            ]),
+    )
+    b.onclick = () => {
+      draft[paint] = color
+      update()
+    }
+  })
+  modal.querySelectorAll('[data-custom]').forEach(
+    (el) =>
+      (el.onchange = () => {
+        draft[el.dataset.custom] = el.value
+        update()
+      }),
+  )
+  update()
+}
+
+function tour(step = 0, revisit = false) {
+  const chapters = [
+    [
+      'Build',
+      'Make a world',
+      'Choose a piece from the tray and tap a tile to place it. Drag the bot to its starting spot. Leave a path to the flag.',
+    ],
+    [
+      'Teach',
+      'Give points for good moves',
+      'Your bot learns by trying things. Give it points for picking up stars and take points away for hitting lava. Lava always ends a try.',
+    ],
+    [
+      'Play',
+      'Watch your bot learn',
+      'Press Play to start practice. The crown follows the highest score after each move. Stop &amp; test shows what your bot has learned.',
+    ],
+  ]
+  const picture = (i, alt) => '<img src="' + images[i] + '" alt="' + alt + '">'
+  const art = [
+    '<div class="island">' +
+      [5, 1, 4, 0, 2, -1]
+        .map((i) => '<div>' + (i < 0 ? '' : picture(i, types[i])) + '</div>')
+        .join('') +
+      '</div>',
+    '<div class="examples">' +
+      picture(0, 'Bot') +
+      '<div><b>' +
+      picture(2, 'Star') +
+      ' +12</b><b>' +
+      picture(3, 'Lava') +
+      ' −30</b></div></div>',
+    '<div class="finish"><div>👑' +
+      picture(0, 'Leading bot') +
+      '</div><span>• • • •</span>' +
+      picture(4, 'Flag') +
+      '</div>',
+  ]
+  const [name, title, description] = chapters[step]
+  show(
+    'Welcome to RL Playground',
+    '<p>Teach a robot through trial and error. That’s reinforcement learning!</p>' +
+      '<div class="tourTabs">' +
+      chapters
+        .map(([text], i) =>
+          btn(
+            'chapter' + i,
+            ['box', 'brain', 'play'][i],
+            text,
+            () => tour(i, revisit),
+            i === step ? 'active' : '',
+          ),
+        )
+        .join('') +
+      '</div>' +
+      '<div class="tourArt">' +
+      art[step] +
+      '</div><h3>' +
+      title +
+      '</h3><p>' +
+      description +
+      '</p>' +
+      '<div class="tourActions">' +
+      btn(
+        'backStep',
+        '',
+        step ? 'Back' : revisit ? 'Close' : 'Skip tour',
+        () => {
+          if (step) tour(step - 1, revisit)
+          else if (revisit) modal.close()
+          else designer(true)
+        },
+        'soft',
+      ) +
+      btn(
+        'nextStep',
+        '',
+        step < 2
+          ? 'Next · ' + chapters[step + 1][0]
+          : revisit
+            ? 'Got it'
+            : 'Make my bot',
+        () => {
+          if (step < 2) tour(step + 1, revisit)
+          else if (revisit) modal.close()
+          else designer(true)
+        },
+        'primary',
+      ) +
+      '</div>',
+  )
+  modal.scrollTop = 0
 }

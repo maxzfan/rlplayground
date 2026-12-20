@@ -5,6 +5,10 @@ const mime = {
   html: 'text/html; charset=utf-8',
   css: 'text/css',
   js: 'text/javascript',
+  png: 'image/png',
+  wasm: 'application/wasm',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
   woff2: 'font/woff2',
 }
 const server = createServer((req, res) => {
@@ -13,7 +17,11 @@ const server = createServer((req, res) => {
   api(req, res, async () => {
     const name = req.url.split('?')[0]
     const file = name === '/' ? 'index.html' : name.slice(1)
-    if (!/^(index\.html|assets\/[\w.-]+\.(css|js|woff2))$/.test(file)) {
+    if (
+      !/^(index\.html|assets\/[\w.-]+\.(css|js|woff2|woff|ttf|png|wasm))$/.test(
+        file,
+      )
+    ) {
       res.writeHead(404)
       return res.end()
     }
