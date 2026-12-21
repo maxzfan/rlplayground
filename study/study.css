@@ -1115,3 +1115,42 @@ header a.brand{color:var(--ink)}
 .guide[open] summary{margin-bottom:12px}
 .guide p{font:550 18px/1.55 'Nunito Variable',sans-serif;margin:10px 0;color:#262a2d}
 .guide code{font-size:.83em}
+
+#status.earned,.bottom small.earned{color:#086956;font-weight:800;font-size:14px}
+#status.earned{margin-top:10px}
+#switch,#reset,#task,#restore,#run,#list,.stepper button{min-height:34px}
+#figure:has(.chartArt){cursor:ew-resize}
+#theory details, #challenge, #check {scroll-margin-top:18px}
+@media(max-width:805px){
+ .playing .columns{gap:16px}
+ .playing #challenge{padding:12px 0 0}
+ .playing #switch{margin-top:0}
+ .playing #predict{margin:0}
+ .playing .lab{order:1}
+ .playing h1{font-weight:850}
+ .lab input[type=range]{height:25px;margin:5px 0}
+ .bottom{flex-wrap:wrap}
+ .bottom small{flex:1;min-width:130px}
+}
+
+@media (max-width: 1140px) {
+  #list {
+    margin-left: -10px;
+    margin-right: 6px;
+    padding: 8px 11px;
+    min-height: 40px;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ink);
+    background: transparent;
+    border-color: var(--line);
+    gap: 6px;
+  }
+  #list:hover, #list:focus-visible {border-color: var(--muted)}
+  .breadcrumb {flex-wrap: nowrap}
+  .breadcrumb b {min-width: 0; line-height: 1.25}
+}
+@media (max-width: 480px) {
+  #list {margin-left: -7px; margin-right: 2px; padding: 7px 9px}
+  .breadcrumb, .stepper {gap: 5px}
+}

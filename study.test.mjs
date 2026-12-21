@@ -16,6 +16,9 @@ try {
   const url = process.env.URL || 'http://127.0.0.1:5173'
   await p.goto(url)
   await p.waitForSelector("#game")
+  assert.equal(await p.innerText('#courseAction'),'Start learning')
+  assert.equal(await p.getAttribute('#game','href'),'?study#daily')
+  assert.equal(await p.locator('a[href="?study#daily"]').count(),1)
   await p.click("#course")
   await p.waitForTimeout(1800)
   await p.screenshot({ path: '/tmp/study.png' })

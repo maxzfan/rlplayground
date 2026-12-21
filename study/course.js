@@ -1,3 +1,4 @@
+import { explain } from './feedback.js'
 import { guide } from './guide.js'
 import { face, moveBot } from './robot.js'
 import { connect, record } from './account.js'
@@ -78,6 +79,19 @@ const key = (i) => lessons[i].number
 const done = (i) => data.progress[key(i)]?.quiz && data.progress[key(i)]?.lab
 function progress() {
   const count = lessons.filter((_, i) => done(i)).length
+  const milestone = $('milestone')
+  if (milestone) {
+    milestone.textContent = done(index)
+      ? count === lessons.length
+        ? 'Course complete! You finished all ' + count + ' lessons.'
+        : 'Lesson complete · ' + count + ' of ' + lessons.length
+      : state.lab
+        ? 'Answer the question above to finish.'
+        : state.quiz
+          ? 'Finish the exercise to complete this lesson.'
+          : 'Complete the exercise and the question.'
+    milestone.classList.toggle('earned', !!done(index))
+  }
   $('progress').innerHTML =
     '<b>' +
     count +
@@ -99,8 +113,8 @@ function progress() {
 function layout() {
   document.body.innerHTML = `
  <header><a class="brand" href="/" aria-label="RL Playground home">${face} RL Playground</a>
- <nav aria-label="Study mode"><button id="read">${icon('book-open')} Learn</button><button id="play">${icon('play')} Play</button><a class="daily" href="?study#daily">${icon('calendar-days')} Daily</a></nav><div class="rightNav">
- <a class="sandbox" id="sandbox" aria-label="3D sandbox" href="?sandbox">${icon('blocks')} <span>3D sandbox</span>${icon('arrow-up-right')}</a><button id="login">Sign in</button></div></header>
+ <nav aria-label="Study mode"><button id="read">${icon('book-open')} Learn</button><button id="play">${icon('play')} Lab</button><a class="daily" href="?study#daily">${icon('calendar-days')} Daily</a></nav><div class="rightNav">
+<button id="login">Sign in</button></div></header>
  <div class="shell"><aside id="sidebar">
  <div class="courseTitle"><strong>CS224R: Reinforcement Learning</strong><div id="progress"></div></div>
  <div class="chapters"><svg class="trail" width="64" aria-hidden="true"><path fill="none" stroke="#b7c7d4" stroke-width="2" stroke-dasharray="3 4"/></svg><div id="walker">${face}</div>${units.map((unit, n) => '<h3>' + unit + '</h3>' + lessons.map((l, i) => (n === l.unit ? '<button data-lesson="' + i + '"><span>' + l.number + '</span>' + l.short + '</button>' : '')).join('')).join('')}</div>
@@ -108,7 +122,12 @@ function layout() {
  <main id="content"></main></div>`
   $('read').onclick = () => navigate(index, 'learn')
   $('play').onclick = () => navigate(index, 'play')
-  $('shade').onclick = () => document.body.classList.remove('drawer')
+  $('shade').onclick = () => {
+    if (!document.body.classList.contains('drawer')) return
+    document.body.classList.remove('drawer')
+    $('list').setAttribute('aria-expanded','false')
+    $('list').focus({preventScroll:true})
+  }
   document
     .querySelectorAll('[data-lesson]')
     .forEach((b) => (b.onclick = () => navigate(+b.dataset.lesson, view)))
@@ -121,6 +140,8 @@ function navigate(i, v) {
   if (location.hash === hash) $('shade').click()
   else location.hash = hash
 }
+let readingPosition = 0,
+  expanded = []
 function route() {
   const [, v, n] = location.hash.match(/^#(learn|play)\/(\d+)$/) || []
   const i = lessons.findIndex((l) => l.number === n)
@@ -130,7 +151,16 @@ function route() {
     return route()
   }
   document.body.classList.remove('drawer')
+  if (index === i && view === 'learn' && v === 'play') {
+    readingPosition = $('content').scrollTop
+    expanded = Array.from(
+      document.querySelectorAll('main details'),
+      (el) => el.open,
+    )
+  }
   if (index !== i) {
+    readingPosition = 0
+    expanded = []
     index = i
     lesson = lessons[i]
     data.current = i
@@ -162,7 +192,7 @@ function render() {
   $('play').setAttribute('aria-pressed', play)
   $('content').innerHTML = `
  <div class="page">
- <div class="breadcrumb"><button id="list" aria-label="Lesson list">${icon('panel-left')}</button><span>${units[l.unit]}</span>${icon('chevron-right')} <b>${l.short}</b>
+ <div class="breadcrumb"><button id="list" aria-label="Table of contents" aria-controls="sidebar" aria-expanded="false">${icon('panel-left')} Contents</button><span>${units[l.unit]}</span>${icon('chevron-right')} <b>${l.short}</b>
  <div class="stepper"><button id="prev" aria-label="Previous lesson" ${index ? '' : 'disabled'}>${icon('chevron-left')}</button><button id="next" aria-label="Next lesson" ${index === lessons.length - 1 ? 'disabled' : ''}>${icon('chevron-right')}</button></div></div>
  <div class="columns">
  <article>
@@ -171,7 +201,7 @@ function render() {
  <section id="theory">
  <details class="guide"><summary>How to use this course</summary>
  <p>Start with States &amp; rewards and follow the robot down the chapter list. You’ll need basic algebra. The lessons introduce probability and Python as you go. No installation or prior work in reinforcement learning is required.</p>
- <p>Read the example, predict what the robot will do, then adjust the sliders. Complete the exercise and answer the question at the end to finish a lesson. Play opens the same experiment with a prediction game.</p>
+ <p>Read the example, predict what the robot will do, then adjust the sliders. Complete the exercise and answer the question at the end to finish a lesson. Lab opens the same experiment with a prediction game.</p>
  <p>In Python, <code>def solve(x, y):</code> starts a function with two inputs. Indent its instructions. Use <code>=</code> to store a value, <code>*</code> to multiply, <code>**</code> for powers, and <code>return a, b</code> to send two results back to the graph. Run the example first, then try writing your own.</p>
  </details><h2>${l.title}</h2><p>${l.concept}</p>
  <div class="math">${katex.renderToString(l.formula, { displayMode: true, throwOnError: true, output: 'htmlAndMathml' })}</div>
@@ -189,7 +219,7 @@ function render() {
  ${l.inputs.map(([name, min, max, step], i) => `<label>${name}<output id="out${i}"></output><input id="param${i}" type="range" min="${min}" max="${max}" step="${step}" value="${i ? state.y : state.x}"></label>`).join('')}
  <div id="verdict" aria-live="polite"></div>
  <button id="tryIt" class="primary"></button>
- <div id="status"></div></div>
+ <div id="status" role="status"></div></div>
  </section>
  <div class="reading"><details class="guide"><summary>Show a solution</summary><p>${guide[l.number][1]}</p></details><section id="codeLab">
  <div class="row"><h2>Try it in Python</h2><button id="task"></button></div>
@@ -201,7 +231,7 @@ function render() {
  </section>
  <section id="project"></section><section id="check"><h2>Check your understanding</h2><p>${l.question}</p>
  ${l.answers.map((s, i) => '<button data-answer="' + i + '"><b>' + ['A', 'B', 'C'][i] + '</b>' + s + '</button>').join('')}<p id="why" aria-live="polite"></p></section>
- <div class="bottom"><small>Complete the experiment and the question to finish this lab.</small><button class="primary" id="continue">${index === lessons.length - 1 ? 'Review labs' : 'Next lesson'} ${icon('arrow-right')}</button></div>
+ <div class="bottom"><small id="milestone" aria-live="polite"></small><button class="primary" id="continue">${index === lessons.length - 1 ? 'Review labs' : 'Next lesson'} ${icon('arrow-right')}</button></div>
  <footer>RL Playground · An independent course inspired by Stanford CS224R.</footer>
  </div></div></div>`
   const figure = $('figure')
@@ -224,7 +254,15 @@ function render() {
       if (figure.hasPointerCapture(e.pointerId)) drag(e)
     }
   }
-  $('list').onclick = () => document.body.classList.toggle('drawer')
+  $('list').onclick = () => {
+    $('list').setAttribute('aria-expanded',String(document.body.classList.toggle('drawer')))
+    if (document.body.classList.contains('drawer')) {
+      moveBot()
+      const selected = document.querySelector('.selected')
+      selected.scrollIntoView({ block: 'center' })
+      selected.focus({ preventScroll: true })
+    }
+  }
   $('prev').onclick = () => navigate(index - 1, view)
   $('next').onclick = () => navigate(index + 1, view)
   $('continue').onclick = () => {
@@ -236,10 +274,14 @@ function render() {
     navigate(i, 'learn')
   }
   $('tryIt').onclick = () => {
-    if (index === 0) animateRoute(model.pair[1] > model.pair[0], state.y)
-    else navigate(index, play ? 'learn' : 'play')
+    if (index === 0)
+      animateRoute(model.pair[1] > model.pair[0], state.y, state.x, changed)
   }
   $('reset').onclick = () => {
+    sequence++
+    if (!play)
+      $('console').textContent =
+        'Experiment reset. Your code is still in the editor.'
     state.x = l.inputs[0][4]
     state.y = l.inputs[1][4]
     $('param0').value = state.x
@@ -251,7 +293,6 @@ function render() {
   }
   for (const i of [0, 1])
     $('param' + i).oninput = (e) => {
-      state.started = true
       state[i ? 'y' : 'x'] = +e.target.value
       refresh()
     }
@@ -281,7 +322,11 @@ function render() {
   const selected = document.querySelector('.selected')
   moveBot()
   if (selected) selected.scrollIntoView({ block: 'nearest' })
-  $('content').scrollTop = 0
+  if (!play)
+    document
+      .querySelectorAll('main details')
+      .forEach((el, i) => (el.open = !!expanded[i]))
+  $('content').scrollTop = play ? 0 : readingPosition
   window.scrollTo(0, 0)
   refresh()
 }
@@ -313,14 +358,13 @@ function refresh() {
   save()
   for (const [i, v] of [state.x, state.y].entries())
     $('out' + i).textContent = num(v)
-  $('sandbox').href =
-    index === 5 ? '?sandbox&alpha=' + state.x + '&gamma=' + state.y : '?sandbox'
   clearTimeout(scheduled)
   const id = ++revision
   if (model?.y === state.y) {
     paint()
     return
   }
+  $('status').classList.remove('earned')
   $('tryIt').disabled = true
   $('status').textContent = 'Calculating…'
   const code = program
@@ -330,6 +374,10 @@ function refresh() {
       if (id === revision) curveUpdate(out)
     } catch (e) {
       if (id === revision) {
+        $('target').textContent = ''
+        $('predict').replaceChildren()
+        $('figure').replaceChildren()
+        $('value0').textContent = $('value1').textContent = '—'
         $('status').textContent = e.message
         $('verdict').textContent = 'Reset the example or edit your code.'
       }
@@ -347,29 +395,20 @@ function paint() {
   $('value1').textContent = num(b)
   $('figure').innerHTML =
     index === 0 ? paths(y, pair) : graph(model.out, lesson.inputs, x)
-  $('verdict').textContent =
-    index === 0
-      ? Math.abs(a - b) < 1e-5
-        ? 'The two routes tie.'
-        : (a > b ? 'Taking 2 now' : 'Waiting for 5') +
-          ' wins by ' +
-          num(Math.abs(a - b)) +
-          ' points.'
-      : Math.abs(a - b) < 0.00001
-        ? 'The outputs are equal.'
-        : lesson.outputs[+(b > a)] +
-          ' is higher by ' +
-          num(Math.abs(a - b)) +
-          '.'
-  $('tryIt').disabled = false
-  $('tryIt').innerHTML =
-    index === 0
-      ? '▶ &nbsp; Run the route'
-      : view === 'play'
-        ? 'See the math'
-        : 'Play with this model'
-  $('status').textContent = changed ? 'Showing your Python results' : ''
   const hit = !changed && lesson.passes(x, y, pair)
+  $('verdict').textContent = changed
+    ? 'Your function returned ' + num(a) + ' and ' + num(b) + '.'
+    : explain(lesson.number, x, y, pair)
+  $('tryIt').disabled = false
+  $('tryIt').hidden = index !== 0
+  $('tryIt').style.display = index === 0 ? 'flex' : 'none'
+  $('tryIt').textContent = '▶ Run the route'
+  $('status').textContent = changed
+    ? 'Showing your Python results'
+    : hit
+      ? '✓ Exercise solved'
+      : ''
+  $('status').classList.toggle('earned', hit)
   if (hit) {
     state.lab = true
     if (state.quiz) record(key(index))
@@ -379,16 +418,14 @@ function paint() {
   $('goalTitle').textContent = view === 'play' ? 'Challenge' : 'Exercise'
   $('target').textContent = changed
     ? 'Reset the model to check your answer.'
-    : hit
-      ? '✓ Correct'
-      : state.lab
-        ? '✓ Completed'
-        : ''
+    : !hit && state.lab
+      ? 'Previously solved'
+      : ''
   $('switch').textContent =
-    view === 'play' ? 'Read the chapter →' : 'Open in Play →'
+    view === 'play' ? 'Read the chapter →' : 'Open in Lab →'
   if (index === 5)
     $('target').innerHTML +=
-      ' <a href="?sandbox&alpha=' +
+      ' <a id="sandbox" href="?sandbox&alpha=' +
       x +
       '&gamma=' +
       y +
@@ -425,7 +462,10 @@ function setupEditor() {
       },
       run,
     )
-    $('console').textContent = 'Ready · solve(' + state.x + ', ' + state.y + ')'
+    $('console').textContent =
+      state[k] && state[k] !== program
+        ? 'Saved code · run to update the model'
+        : 'Ready to run'
   }
   $('restore').onclick = () => {
     exercise = false
@@ -441,8 +481,6 @@ function setupEditor() {
     mount()
   }
   async function run() {
-    state.started = true
-    save()
     const code = cm.state.doc.toString(),
       id = ++sequence
     $('console').textContent = 'Running…'

@@ -229,3 +229,16 @@ dialog .row {
     transition: none;
   }
 }
+
+@media(max-width:680px) and (hover:none){
+ main{margin:24px auto}
+ .choices{margin-top:24px;gap:26px}
+ .choices img,.choices svg{max-height:24svh;object-fit:contain}
+ #game img{background:#cceaff}
+ #course svg{background:#183e3c}
+}
+@media(max-width:480px){
+ main{margin:23px auto}
+ .choices{margin-top:38px;gap:32px}
+ .choices p{margin-top:4px;line-height:1.4}
+}

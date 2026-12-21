@@ -28,15 +28,22 @@ export function daily(date, values) {
   if (values) w.rules.forEach((r, i) => (r[1] = values[i]))
   return w
 }
-export function contest(date, values) {
+// The worker advances the same seeded simulation that the server scores.
+export function* dailyTraining(date, values, live = true) {
   const w = daily(date, values),
     brain = trainer(w, [], rng(date)),
     sim = engine(w)
   let results = [],
-    runs = []
+    runs = [],
+    batch = []
   for (let i = 1; i <= 400; i++) {
     const run = brain.episode()
     if (i <= 16) runs.push(run)
+    if (live && batch.length < 8) batch.push(run)
+    if (live && i % 25 === 0) {
+      yield { ...brain.snapshot(), runs: batch }
+      batch = []
+    }
     if (i % 100 === 0) {
       const { policy } = brain.snapshot(),
         seen = new Set(),
@@ -56,6 +63,7 @@ export function contest(date, values) {
         win: s.win,
         points: s.win ? 200 + stars * 50 - moves.length : 0,
       })
+      if (live) yield { test: results.at(-1), number: results.length }
     }
   }
   return {
@@ -64,4 +72,8 @@ export function contest(date, values) {
     results,
     score: results.reduce((a, b) => a + b.points, 0),
   }
+}
+
+export function contest(date, values) {
+  return dailyTraining(date, values, false).next().value
 }

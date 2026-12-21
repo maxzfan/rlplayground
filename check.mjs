@@ -7,7 +7,7 @@ import {
   availableEvents,
   types,
 } from './learn.js'
-import { contest } from './daily.js'
+import { contest, dailyTraining } from './daily.js'
 for (let i = 0; i < levels.length; i++) {
   let seed = 17
   const w = level(i),
@@ -28,6 +28,22 @@ for (let i = 0; i < levels.length; i++) {
 }
 const date = '2026-12-17'
 assert.deepEqual(contest(date), contest(date))
+for (const day of ['2026-12-20', '2026-12-21', '2026-12-22']) {
+  const live = dailyTraining(day)
+  const expected = contest(day)
+  for (let count = 25; count <= 400; count += 25) {
+    const batch = live.next().value
+    assert.equal(batch.count, count)
+    assert.equal(batch.runs.length, 8)
+    if (count % 100 === 0) {
+      const checkpoint = live.next().value
+      assert.equal(checkpoint.number, count / 100)
+      assert.deepEqual(checkpoint.test, expected.results[count / 100 - 1])
+    }
+  }
+  assert.deepEqual(live.next(), {done:true, value:expected})
+}
+console.log('Daily live practice and four checkpoints match server scoring')
 assert.notEqual(
   contest(date).score,
   contest(date, [100, 25, -40, -1, 1, -0.7]).score,

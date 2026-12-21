@@ -6,14 +6,11 @@ import { face } from './robot.js'
 import { connect } from './account.js'
 import { lessons } from './lessons.js'
 document.body.innerHTML = `
-<header><strong>${face}RL Playground</strong><a href="?study#daily">Daily game ↗</a><button id="login">Sign in</button></header>
+<header><strong>${face}RL Playground</strong><button id="login">Sign in</button></header>
 <main>
 <h1>How does a robot learn?</h1>
-<p>Explore reinforcement learning by training a bot or taking the course.</p>
+<p>Explore reinforcement learning through interactive lessons or by training your own bot.</p>
 <div class="choices">
-<a href="?sandbox" id="game"><img src="${island}" alt="A yellow robot navigating a 3D maze with stars, lava and a flag">
-<h2>Play the game <span>→</span></h2>
-<p>Build a world, set rewards, and watch your robot learn a route to the flag.</p></a>
 <a href="?course" id="course">
 <svg viewBox="0 0 500 292" role="img" aria-label="Two paths through a state diagram with different rewards">
 <defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#ffffff" opacity=".09"/></pattern>
@@ -26,8 +23,11 @@ document.body.innerHTML = `
 <g fill="#ffcf61" font-style="normal"><text x="238" y="73">+2</text><text x="405" y="186">+5</text></g>
 <text x="250" y="256" font-size="26">V(s₀) = max { 2, 5γ }</text></g>
 <g fill="#bed8d2" font-family="Nunito Variable" font-size="14"><text x="98" y="62">stop</text><text x="102" y="194">wait</text><text x="292" y="165">collect</text></g></svg>
-<h2><b id="courseAction">Begin learning</b> <span>→</span></h2>
+<h2><b id="courseAction">Start learning</b> <span>→</span></h2>
 <p id="summary">Learn the math, run Python, and test your ideas in 17 interactive lessons.</p></a>
+<a href="?study#daily" id="game"><img src="${island}" alt="A yellow robot navigating a 3D maze with stars, lava and a flag">
+<h2>Play Daily <span>→</span></h2>
+<p>Set rewards, train your bot, and beat today’s maze. A new challenge every day.</p></a>
 </div></main>`
 let scope = ''
 let completed = []
@@ -42,7 +42,7 @@ connect((numbers, id) => {
       completed.length ||
       Object.values(state?.progress ?? {}).some(
         (s) =>
-          s.started ||
+          s.solved ||
           s.lab ||
           s.quiz ||
           s.answer !== undefined ||

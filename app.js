@@ -1,3 +1,4 @@
+import { dailyGuide, dailyResults, slides } from './daily-guide.js'
 const labQuery = new URLSearchParams(location.search)
 const labSettings = {}
 for (const name of ['alpha','gamma']) {
@@ -237,7 +238,10 @@ let w = fresh(0),
 const images = thumbnails(w),
   clone = structuredClone
 const project = () => ({ w, demo, snap: snap && { ...snap, runs: [] }, past })
+let dailyStage = null
 function stop() {
+  dailyStage = null
+  if (challenge && training && !snap?.results) snap = null
   if (recording?.state === 'recording') recording.stop()
   worker?.terminate()
   worker = null
@@ -494,7 +498,7 @@ function draw() {
   $('daily').classList.toggle('on', d)
   $('free').classList.toggle('on', !d)
   $('actions').innerHTML = d
-    ? btn('rank', 'trophy', 'Leaderboard', board, 'primary')
+    ? btn('rank', 'trophy', 'Leaderboard', ranks, 'primary')
     : btn('undo', 'undo-2', '', () => history(undo, redo), '', 'Undo') +
       btn('redo', 'redo-2', '', () => history(redo, undo), '', 'Redo') +
       '<div class="sep"></div>' +
@@ -507,7 +511,7 @@ function draw() {
   $('title').innerHTML = btn(
     'title',
     d ? 'trophy' : 'map',
-    (d ? 'Daily · ' + challenge.date : levels[w.i][0]) + icon('chevron-down'),
+    (d ? 'Daily' : levels[w.i][0]) + icon('chevron-down'),
     d ? board : templates,
   )
   $('modes').innerHTML = ['Build', 'Teach', 'Play']
@@ -587,7 +591,7 @@ function draw() {
       btn(
         'startTeach',
         'play',
-        d ? 'Test my rewards' : snap ? 'Watch learned run' : 'Start learning',
+        snap ? 'Watch learned run' : 'Start learning',
         () => setMode(2),
         'green',
       )
@@ -681,18 +685,48 @@ function body() {
   )
   wire()
 }
-function distanceHint(value) {
-  const sign = (n) => (n > 0 ? '+' + n : String(n))
-  return (
-    'Bot' +
-    ' moves one tile closer to the flag → ' +
-    sign(value) +
-    ' pts. One tile farther → ' +
-    sign(-value) +
-    ' pts. Distance counts rows and columns, ignoring walls.'
-  )
+const distanceTip = document.createElement('div')
+distanceTip.id = 'distanceTip'
+distanceTip.setAttribute('role', 'tooltip')
+distanceTip.hidden = true
+document.body.append(distanceTip)
+let infoButton, pinned = false
+function closeDistance() {
+  infoButton?.setAttribute('aria-expanded', 'false')
+  infoButton = null
+  pinned = false
+  distanceTip.hidden = true
 }
+function showDistance(button) {
+  if (infoButton !== button) closeDistance()
+  infoButton = button
+  const v = w.rules[button.dataset.hint][1]
+  const sign = n => n > 0 ? '+' + n : String(n)
+  distanceTip.innerHTML = '<strong>Manhattan distance</strong>' +
+    '<div>d = |x₁ − x₂| + |y₁ − y₂|</div>' +
+    'Add the horizontal and vertical gaps between the bot and flag, ignoring walls.' +
+    '<div>Reward = ' + v + ' × (old d − new d)</div>' +
+    'One tile closer → ' + sign(v) + ' pts<br>One tile farther → ' + sign(-v) + ' pts'
+  button.setAttribute('aria-expanded', 'true')
+  distanceTip.hidden = false
+  const r = button.getBoundingClientRect()
+  const left = Math.max(8, Math.min(innerWidth - distanceTip.offsetWidth - 8, r.left - distanceTip.offsetWidth / 2))
+  const above = r.top - distanceTip.offsetHeight - 6
+  distanceTip.style.left = left + 'px'
+  distanceTip.style.top = (above >= 8 ? above : Math.min(r.bottom + 6, innerHeight-distanceTip.offsetHeight-8)) + 'px'
+}
+document.addEventListener('pointerdown', e => {
+  if (!infoButton?.contains(e.target) && !distanceTip.contains(e.target)) closeDistance()
+})
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !infoButton) return
+  e.stopPropagation()
+  closeDistance()
+}, true)
+panel.addEventListener('scroll', closeDistance)
+window.addEventListener('resize', closeDistance)
 function teach() {
+  closeDistance()
   const allowed = availableEvents(w)
   const labels = allowed.map((event) => names[events.indexOf(event)])
   // Keep original indexes for edits, saved settings and Daily's fixed scoring format.
@@ -715,7 +749,7 @@ function teach() {
       visible
         .map(
           ({ rule: [e, v], i }) =>
-            '<div class="card"><div>' +
+            '<div class="card"><div class="rewardLabel">' +
             (d
               ? names[events.indexOf(e)]
               : '<select style="max-width:136px" data-event="' +
@@ -723,6 +757,8 @@ function teach() {
                 '">' +
                 options(labels, allowed.indexOf(e)) +
                 '</select>') +
+            '<button type="button" class="distanceInfo" aria-label="Manhattan distance" aria-describedby="distanceTip" aria-expanded="false" data-hint="' + i + '"' +
+            (e === 'Closer' ? '' : ' hidden') + '><span>i</span></button>' +
             '</div><input aria-label="' +
             names[events.indexOf(e)] +
             '" type="number" min="-200" max="200" step="0.1" data-val="' +
@@ -743,17 +779,11 @@ function teach() {
                   '',
                   'Remove rule',
                 )) +
-            '</div><p class="distance" data-hint="' +
-            i +
-            '" ' +
-            (e === 'Closer' ? '' : 'hidden') +
-            '>' +
-            distanceHint(v) +
-            '</p>',
+            '</div>',
         )
         .join('') +
       (d
-        ? btn('official', 'trophy', 'Scoring & ranks', board, 'soft wide')
+        ? btn('official', 'trophy', 'How to score', () => dailySlide(2), 'soft wide')
         : btn(
             'add',
             'plus',
@@ -769,6 +799,17 @@ function teach() {
             'soft wide',
           )),
   )
+  panel.querySelectorAll('[data-hint]').forEach(button => {
+    button.onpointerenter = e => { if (e.pointerType === 'mouse') showDistance(button) }
+    button.onpointerleave = () => { if (!pinned && infoButton === button) closeDistance() }
+    button.onfocus = () => { if (button.matches(':focus-visible')) showDistance(button) }
+    button.onblur = () => { if (infoButton === button) closeDistance() }
+    button.onclick = () => {
+      if (pinned && infoButton === button) return closeDistance()
+      showDistance(button)
+      pinned = true
+    }
+  })
   panel.querySelectorAll('input,select').forEach(
     (el) =>
       (el.onchange = () => {
@@ -783,7 +824,7 @@ function teach() {
           if (i != null) {
             const hint = panel.querySelector('[data-hint="' + i + '"]')
             hint.hidden = w.rules[i][0] !== 'Closer'
-            hint.textContent = distanceHint(w.rules[i][1])
+            if (hint === infoButton) closeDistance()
             panel
               .querySelector('[data-val="' + i + '"]')
               .setAttribute('aria-label', names[events.indexOf(w.rules[i][0])])
@@ -932,27 +973,33 @@ async function join() {
     load({
       w: { ...daily(info.date), color: style.color, eyeColor: style.eyeColor },
     })
-    board()
+    dailySlide(0)
   } catch {
     toast('Daily needs the leaderboard server. Playground works offline.')
   }
 }
-function board() {
-  const { date, rows, me, alias } = challenge
+function dailySlide(i) {
+  const last = i === slides.length - 1
+  const start = () => {
+    modal.close()
+    if (mode !== 1) setMode(1)
+    else teach()
+  }
   show(
-    'Daily · ' + date,
-    '<p>Everyone gets the same map, 400 practice attempts and four tests. Tune the rewards. Test as often as you like, then submit once per browser. Resets at midnight UTC.</p><div class="card">Each finish earns 200 + 50 per star − steps. No finish earns zero.</div><p>You’re ' +
-      (me?.alias || playerName() || alias) +
-      (me ? ' · Rank #' + me.rank + ' · ' + me.points + ' points' : '') +
-      '</p>' +
-      (snap?.results
-        ? '<h3>Your test • ' +
-          snap.score +
-          ' points</h3><p>' +
-          snap.results
-            .map((r, i) => 'Try ' + (i + 1) * 100 + ' → ' + r.points)
-            .join(' · ') +
-          '</p>' +
+    'Daily',
+    dailyGuide(i) + '<div class="dailyNav">' +
+    (i ? btn('prevDaily','','Back',()=>dailySlide(i-1)) : btn('backDaily','','Skip guide',start)) +
+    (last ? btn('backDaily','','Set my rewards',start,'primary') : btn('nextDaily','','Next →',()=>dailySlide(i+1),'primary')) +
+    '</div>'
+  )
+  modal.querySelector('.dailyNav .primary').focus({preventScroll:true})
+}
+function board() {
+  if (!snap?.results) return ranks()
+  const {date,me,alias}=challenge
+  show('Daily results',
+      dailyResults(snap) +
+      (me ? '<p class="dailyMeta">Submitted · #'+me.rank+' · '+me.points+' points</p>' : '<p class="dailyMeta">Retry freely. Submit once before midnight UTC.</p>') +
           (!me
             ? btn(
                 'submit',
@@ -979,14 +1026,20 @@ function board() {
                   ),
                 'soft wide',
               ))
-        : '') +
-      btn(
-        'backDaily',
-        'brain',
-        snap ? 'Back to playground' : 'Tune rewards',
-        () => modal.close(),
-        'soft wide',
-      ) +
+      + btn('backDaily', 'play', 'Watch the final test', () => {
+        modal.close()
+        if (mode === 2) replay()
+        else setMode(2)
+      }, 'soft wide')
+      + btn('dailyRanks','','Leaderboard',ranks,'wide')
+  )
+}
+function ranks(){
+  const {date,rows,me}=challenge
+  show('Daily leaderboard',
+      (me?'<p>You’re #'+me.rank+' · '+me.points+' points</p>':'') +
+      btn('dailyRules','','How to play',()=>dailySlide(0),'soft wide') +
+      (snap?.results?btn('dailyScores','','My results',board,'wide'):'') +
       '<div class="row between"><h3>Top 100</h3>' +
       btn(
         'refresh',
@@ -997,7 +1050,7 @@ function board() {
             const info = await request()
             if (info.date !== date) return location.reload()
             challenge = info
-            board()
+            ranks()
           } catch {
             toast('Could not refresh')
           }
@@ -1057,7 +1110,7 @@ function playBar() {
           paused ? 'play' : 'pause',
           '',
           () => {
-            if (bots.length && bots.every((b) => b.done)) replay()
+            if (!training && bots.length && bots.every((b) => b.done)) replay()
             else {
               paused = !paused
               playBar()
@@ -1070,16 +1123,20 @@ function playBar() {
           speed = speed === 1 ? 3 : speed === 3 ? 10 : 1
           playBar()
         }) +
-        btn(
+        (d && training ? btn('skipTraining','play','Skip to results',()=>{
+          if (!dailyStage || dailyStage.finishing) return
+          dailyStage.finishing = true
+          worker.postMessage({finish:true})
+        },'soft') : btn(
           'replay',
           training ? 'play' : 'rotate-ccw',
           training ? 'Stop &amp; test' : 'Replay',
           () => replay(),
           training ? 'green' : 'soft',
           training ? 'End practice and test the current brain' : 'Replay',
-        ) +
+        )) +
         (d
-          ? btn(
+          ? training ? '' : btn(
               'results',
               'trophy',
               snap ? snap.score + ' pts' : 'Testing…',
@@ -1165,6 +1222,7 @@ function stats() {
 function train() {
   stop()
   training = true
+  if (challenge) dailyStage = {waiting:true}
   panel.hidden = true
   past = []
   snap = null
@@ -1173,9 +1231,26 @@ function train() {
   worker = new Worker(new URL('./worker.js', import.meta.url), {
     type: 'module',
   })
+  const session = worker
   worker.onmessage = ({ data }) => {
+    if (session !== worker) return
+    if (d && !data.results) {
+      if (dailyStage.finishing) return
+      dailyStage = { elapsed:0, test:data.test, number:data.number }
+      if (data.test) {
+        spawn([data.test.moves])
+      } else {
+        snap=data
+        if (data.count % 100 === 25) spawn(data.runs)
+        else updateLeader()
+        if (!panel.hidden && panel.dataset.stats) stats()
+      }
+      return
+    }
     snap = data
     if (data.results) {
+      dailyStage = null
+      paused = false
       training = false
       past = data.results.map((r) => r.moves)
       worker.terminate()
@@ -1319,6 +1394,13 @@ function updateLeader() {
     s = b.arrived
   sim.items.forEach((j, k) => (objects[j].visible = !(s.mask & (1 << k))))
   const change = Number((s.r ?? 0).toFixed(1))
+  if(dailyStage) {
+    const test=dailyStage.test
+    $('feedback').textContent=test
+      ? 'Test '+dailyStage.number+'/4 · '+(b.done ? (test.win?'Finished':'Missed flag')+' · '+test.points+' pts' : 'Step '+b.steps)
+      : 'Practice '+snap.count+'/400 · '+snap.success+' finishes'
+    return
+  }
   const label = marker ? '<b>♛ ' + b.label + '</b>' : b.caption
   const info = s.win
     ? '🏁 Finished'
@@ -1464,7 +1546,8 @@ function frame(now) {
   last = now
   if (bots.length && !paused && !modal.open) {
     // Check the scores after all runners have landed, even at turbo speed.
-    let remaining = dt * (manual ? 10 : 5 * speed)
+    const rate = dailyStage?.test ? Math.max(11, leader.moves.length/3) : dailyStage ? 9 : 5
+    let remaining = dt * (manual ? 10 : rate * speed)
     while (remaining > 0) {
       const slice = Math.min(1, remaining)
       let landed = false
@@ -1486,7 +1569,16 @@ function frame(now) {
       )
       if (b.model.visible) occupied.push(b.model.position)
     }
-    if (bots.every((b) => b.done)) {
+    if (dailyStage) {
+      const stage = dailyStage
+      if (!stage.waiting && !stage.finishing) {
+        if (!stage.test || leader.done) stage.elapsed += dt * speed
+        if (stage.elapsed >= (stage.test ? 0.85 : 0.6)) {
+          stage.waiting=true
+          worker.postMessage({next:true})
+        }
+      }
+    } else if (bots.every((b) => b.done)) {
       ended += dt
       if (ended > 0.95) {
         ended = 0

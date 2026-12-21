@@ -126,6 +126,8 @@ try {
   await p.click('#daily')
   await click('backDaily')
   await click('startTeach')
+  await p.waitForFunction(() => document.querySelector('#feedback').innerText.includes('Practice'))
+  await click('skipTraining')
   await p.waitForSelector('[data-act=submit]')
   console.log(await p.innerText('dialog'))
   if (process.env.TEST_RANK) {

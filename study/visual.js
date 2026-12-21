@@ -35,7 +35,7 @@ export function paths(steps, values) {
   for (let i = 1; i <= delay; i++)
     dots +=
       '<circle cx="' +
-      (68 + (270 * i) / (delay + 1)) +
+      (68 + (294 * i) / (delay + 1)) +
       '" cy="139" r="3.1" fill="' +
       (long ? violet : '#8fa4c6') +
       '"/>'
@@ -50,6 +50,7 @@ export function paths(steps, values) {
  <g font-size="11" font-weight="750" fill="#263654" text-anchor="middle">
  <rect x="87" y="45" width="88" height="24" rx="12" fill="white"/><text x="131" y="61">Immediate</text>
  <rect x="301" y="75" width="106" height="24" rx="12" fill="white"/><text x="354" y="91">${delay} extra step${delay === 1 ? '' : 's'}</text></g>
+ <text id="routeValue" x="210" y="190" text-anchor="middle" font-size="13" font-weight="800" fill="#182940"></text>
  <g id="runner"><g transform="translate(68 143)">
  <ellipse rx="25" ry="7" fill="#22347738"/>
  <rect x="-17" y="-16" width="11" height="17" rx="4" fill="#1c2843"/><rect x="7" y="-16" width="11" height="17" rx="4" fill="#1c2843"/>
@@ -58,27 +59,47 @@ export function paths(steps, values) {
  <path d="M-6-30v6m15-6v6" stroke="#8bfaff" stroke-linecap="round" stroke-width="4"/>
  </g></g></svg>`
 }
-export function animateRoute(later, steps) {
-  const el = document.getElementById('runner')
+export function animateRoute(later, steps, gamma, custom) {
+  const el = document.getElementById('runner'),
+    label = document.getElementById('routeValue')
   if (!el) return
-  const keys = later
-    ? Array.from({ length: steps + 2 }, (_, i) => ({
-        transform: 'translate(' + (294 * i) / (steps + 1) + 'px,0px)',
-      }))
-    : [
-        { transform: 'translate(0px,0px)' },
-        { transform: 'translate(63px,-36px)' },
-      ]
   el.getAnimations().forEach((a) => a.cancel())
-  el.animate(keys, {
+  const count = later ? steps + 1 : 1
+  const dx = later ? 294 / count : 63,
+    dy = later ? 0 : -36
+  const frames = []
+  for (let i = 0; i <= count * 12; i++) {
+    const t = i / 12,
+      f = t % 1
+    const height = 4 * f * (1 - f) * (later ? 14 : 25)
+    frames.push({
+      transform: 'translate(' + dx * t + 'px,' + (dy * t - height) + 'px)',
+    })
+  }
+  const run = el.animate(frames, {
     duration: matchMedia('(prefers-reduced-motion: reduce)').matches
       ? 1
-      : later
-        ? 340 * (steps + 1)
-        : 500,
+      : count * (later ? 325 : 450),
     fill: 'forwards',
-    easing: 'ease-in-out',
   })
+  function show() {
+    if (!el.isConnected || run.playState === 'idle') return
+    const t = run.effect.getComputedTiming().progress ?? 0
+    const k = Math.min(steps, Math.floor(t * count))
+    label.textContent = custom
+      ? ''
+      : later
+        ? '5 × ' +
+          num(gamma) +
+          '^' +
+          k +
+          ' = ' +
+          num(5 * gamma ** k) +
+          ' points'
+        : '2 points now · no discount'
+    if (t < 1) requestAnimationFrame(show)
+  }
+  show()
 }
 
 export function graph(pairs, inputs, x) {

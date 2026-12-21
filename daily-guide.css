@@ -1,0 +1,148 @@
+dialog:has(.dailyGuide) {
+  width: 438px;
+  padding: 18px 26px 24px;
+  max-height: 92dvh;
+}
+dialog:has(.dailyGuide) h2 {
+  font-size: 14px;
+  color: #67758d;
+  font-weight: 800;
+  margin: 0;
+}
+.dailyGuide {
+  text-align: center;
+}
+.dailyArt {
+  margin: 12px 0 22px;
+  height: clamp(115px, 22dvh, 167px);
+  display: grid;
+  place-items: center;
+  background: #f1f7fd;
+  border-radius: 16px;
+}
+.dailyMap {
+  width: 100%;
+  height: 100%;
+  max-height: clamp(115px, 22dvh, 167px);
+}
+.dailyGuide h3 {
+  font-size: clamp(19px, 5.5vw, 24px);
+  font-weight: 950;
+  letter-spacing: -0.7px;
+  margin: 0 0 9px;
+}
+.dailyGuide p {
+  max-width: 330px;
+  margin: auto;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.5;
+  min-height: 4.5em;
+}
+.dailyNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+.dailyNav button {
+  min-height: 44px;
+}
+.dailyNav button:first-child {
+  color: #667590;
+}
+.dailyNav .primary {
+  min-width: 130px;
+}
+.practicePath {
+  width: 94%;
+  text-align: center;
+  color: #5e7088;
+  font-size: 13px;
+}
+.practicePath svg {
+  width: 48px;
+  display: block;
+  margin: 0 0 4px calc(37.5% - 24px);
+}
+.practicePath div {
+  display: flex;
+  isolation: isolate;
+  position: relative;
+  margin: 0 0 7px;
+}
+.practicePath div:before {
+  content: '';
+  position: absolute;
+  left: 12.5%;
+  right: 12.5%;
+  top: 6px;
+  height: 3px;
+  background: #b4a0f7;
+  z-index: -1;
+}
+.practicePath span {
+  width: 25%;
+  font-weight: 900;
+  font-size: 16px;
+  color: #27314c;
+}
+.practicePath span:before {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 3px solid #7145ed;
+  background: #fff;
+  margin: 0 auto 4px;
+}
+.scoreSketch {
+  width: 100%;
+  display: flex;
+}
+.scoreSketch div {
+  width: 33.33%;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  color: #596782;
+}
+.scoreSketch div::first-line {
+  font-size: 24px;
+}
+.scoreSketch b {
+  font-size: 25px;
+  color: #25304b;
+}
+.dailyResults strong {
+  font-size: 30px;
+  letter-spacing: -1px;
+}
+.dailyResults summary {
+  color: #6545cb;
+  cursor: pointer;
+  margin: 12px 0;
+}
+.dailyResults details div {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid #eee;
+  font-size: 13px;
+}
+.dailyMeta {
+  font-size: 14px;
+  margin: 16px 0 10px;
+}
+@media (max-width: 430px) {
+  dialog:has(.dailyGuide) {
+    padding: 12px 18px 20px;
+  }
+  .dailyGuide p {
+    font-size: 14px;
+  }
+  .dailyNav {
+    margin-top: 12px;
+  }
+}
